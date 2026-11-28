@@ -8,19 +8,23 @@ type ClutchDetail struct {
 }
 
 type PlayerRoundStats struct {
-	Username           string        `json:"username"`
-	TeamIndex          int           `json:"-"`
-	Score              int           `json:"score"`
-	Operator           string        `json:"-"`
-	Kills              int           `json:"kills"`
-	DBNOs              int           `json:"dbnos"`
-	Revives            int           `json:"revives"`
-	Died               bool          `json:"died"`
-	Assists            int           `json:"assists"`
-	Headshots          int           `json:"headshots"`
-	HeadshotPercentage float64       `json:"headshotPercentage"`
-	OneVx              int           `json:"1vX,omitempty"`
-	ClutchDetail       *ClutchDetail `json:"clutchDetail,omitempty"`
+	Username           string  `json:"username"`
+	TeamIndex          int     `json:"-"`
+	Score              int     `json:"score"`
+	Operator           string  `json:"-"`
+	Kills              int     `json:"kills"`
+	DBNOs              int     `json:"dbnos"`
+	Revives            int     `json:"revives"`
+	Died               bool    `json:"died"`
+	Assists            int     `json:"assists"`
+	Headshots          int     `json:"headshots"`
+	HeadshotPercentage float64 `json:"headshotPercentage"`
+	// DamageTaken (Y10S4+) is the HP the player lost this round from any source, read from the
+	// health component. Boost-health decay is excluded and overkill is not visible. nil before
+	// Y10S4 and in rounds without health data.
+	DamageTaken  *int          `json:"damageTaken,omitempty"`
+	OneVx        int           `json:"1vX,omitempty"`
+	ClutchDetail *ClutchDetail `json:"clutchDetail,omitempty"`
 }
 
 type PlayerMatchStats struct {
@@ -34,6 +38,8 @@ type PlayerMatchStats struct {
 	Assists            int     `json:"assists"`
 	Headshots          int     `json:"headshots"`
 	HeadshotPercentage float64 `json:"headshotPercentage"`
+	// DamageTaken is the sum over the rounds that have it; nil when no round does.
+	DamageTaken *int `json:"damageTaken,omitempty"`
 }
 
 // OpeningKill returns the first player to kill.
@@ -99,7 +105,11 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 		winningTeamIndex = 1
 	}
 	for i, p := range r.Header.Players {
-		scorePlayer := r.Scoreboard.Players[i]
+		// a player who joined mid-match can be in the header without a scoreboard row
+		var scorePlayer ScoreboardPlayer
+		if i < len(r.Scoreboard.Players) {
+			scorePlayer = r.Scoreboard.Players[i]
+		}
 		stats = append(stats, PlayerRoundStats{
 			Username:  p.Username,
 			TeamIndex: p.TeamIndex,
@@ -108,6 +118,10 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 			Score:     int(scorePlayer.Score),
 		})
 		index[p.Username] = i
+	}
+	for i, v := range r.damageTaken() {
+		v := v
+		stats[i].DamageTaken = &v
 	}
 	lastDeath := -1
 	for _, a := range r.MatchFeedback {
@@ -209,6 +223,9 @@ func (m *MatchReader) PlayerStats() []PlayerMatchStats {
 	stats := make([]PlayerMatchStats, 0)
 	index := make(map[string]int)
 	for i, r := range m.rounds {
+		if r == nil { // a skipped round, see SkippedRounds
+			continue
+		}
 		for _, p := range r.PlayerStats() {
 			if len(stats) == 0 || stats[index[p.Username]].Username != p.Username {
 				stats = append(stats, PlayerMatchStats{
@@ -228,6 +245,13 @@ func (m *MatchReader) PlayerStats() []PlayerMatchStats {
 			stats[i].Assists += p.Assists
 			stats[i].Headshots += p.Headshots
 			stats[i].HeadshotPercentage = headshotPercentage(stats[i].Headshots, stats[i].Kills)
+			if p.DamageTaken != nil {
+				sum := *p.DamageTaken
+				if stats[i].DamageTaken != nil {
+					sum += *stats[i].DamageTaken
+				}
+				stats[i].DamageTaken = &sum
+			}
 		}
 	}
 	return stats

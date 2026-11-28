@@ -192,6 +192,10 @@ func TestReader_Read(t *testing.T) {
 				}
 				wantJSON := readRoundExpected(path, t)
 
+				// the expected files predate loadouts (Y8S1+), so they are not compared here
+				for i := range gotR.Header.Players {
+					gotR.Header.Players[i].Loadout = nil
+				}
 				if diffs := deep.Equal(gotR.Header, wantJSON.Header); diffs != nil {
 					t.Errorf("Reader fields mismatch (got, want):")
 					for _, diff := range diffs {

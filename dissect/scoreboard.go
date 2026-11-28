@@ -7,9 +7,21 @@ import (
 )
 
 type scoreReviveCandidate struct {
-	Username      string
-	Time          string
-	TimeInSeconds float64
+	Username       string
+	Time           string
+	TimeInSeconds  float64
+	Phase          RoundPhase // the round clock when the +50 was seen; revives are resolved after the round
+	ElapsedSeconds float64
+}
+
+// newScoreReviveCandidate records a +50 score update by username at the current round clock.
+func (r *Reader) newScoreReviveCandidate(username string) scoreReviveCandidate {
+	c := scoreReviveCandidate{Username: username, Time: r.timeRaw, TimeInSeconds: r.time}
+	if r.clock.started {
+		c.Phase = r.clock.phase
+		c.ElapsedSeconds = r.elapsed()
+	}
+	return c
 }
 
 type Scoreboard struct {
@@ -244,11 +256,7 @@ func readScoreboardScore(r *Reader) error {
 			} else if delta == 20 {
 				r.recordScoreBasedDestruction(username, "gadget_deploy", r.time)
 			} else if delta == 50 {
-				r.pendingRevives = append(r.pendingRevives, scoreReviveCandidate{
-					Username:      username,
-					Time:          r.timeRaw,
-					TimeInSeconds: r.time,
-				})
+				r.pendingRevives = append(r.pendingRevives, r.newScoreReviveCandidate(username))
 			}
 		}
 		r.lastPlayerScores[idx] = score
@@ -319,11 +327,7 @@ func readScoreboardScoreY10S4(r *Reader, score uint32) error {
 			} else if delta == 20 {
 				r.recordScoreBasedDestruction(username, "gadget_deploy", r.time)
 			} else if delta == 50 {
-				r.pendingRevives = append(r.pendingRevives, scoreReviveCandidate{
-					Username:      username,
-					Time:          r.timeRaw,
-					TimeInSeconds: r.time,
-				})
+				r.pendingRevives = append(r.pendingRevives, r.newScoreReviveCandidate(username))
 			}
 		}
 
@@ -417,6 +421,15 @@ func (r *Reader) reconcileKillsFromScoreboard() {
 				if underTeam == targetTeam || underUsername == u.Target {
 					continue
 				}
+				if r.weaponConfirmsFeedKiller(u, underUsername) {
+					log.Debug().
+						Str("kept", overUsername).
+						Str("candidate", underUsername).
+						Str("target", u.Target).
+						Uint64("weapon", u.WeaponID).
+						Msg("scoreboard_reconcile_skipped: the kill weapon is the feed killer's")
+					continue
+				}
 				log.Debug().
 					Str("original", overUsername).
 					Str("corrected", underUsername).
@@ -428,4 +441,32 @@ func (r *Reader) reconcileKillsFromScoreboard() {
 			}
 		}
 	}
+}
+
+// weaponConfirmsFeedKiller reports whether the kill packet's own evidence says that the killer it
+// names is right, so scoreboard reconciliation must not move the kill to candidate: the kill
+// weapon is in that killer's loadout, not in the candidate's, and the candidate did not down the
+// target (the scoreboard credits a finished-off kill to the player who downed them). It needs
+// loadouts, so applyLoadouts must run before roundEnd.
+func (r *Reader) weaponConfirmsFeedKiller(u *MatchUpdate, candidate string) bool {
+	if u.WeaponID == 0 {
+		return false
+	}
+	killer := u.feedKiller
+	if killer == "" {
+		killer = u.Username
+	}
+	ki := r.PlayerIndexByUsername(killer)
+	if ki < 0 || r.Header.Players[ki].Loadout.Slot(u.WeaponID) == "" {
+		return false
+	}
+	if ci := r.PlayerIndexByUsername(candidate); ci >= 0 && r.Header.Players[ci].Loadout.Slot(u.WeaponID) != "" {
+		return false // both carry the weapon: no evidence either way
+	}
+	for _, e := range r.MatchFeedback {
+		if e.Type == DBNO && e.Username == candidate && e.Target == u.Target {
+			return false
+		}
+	}
+	return true
 }

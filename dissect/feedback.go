@@ -2,6 +2,7 @@ package dissect
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -30,18 +31,33 @@ const (
 )
 
 type MatchUpdate struct {
-	Type                   MatchUpdateType `json:"type"`
-	Username               string          `json:"username,omitempty"`
-	Target                 string          `json:"target,omitempty"`
-	Headshot               *bool           `json:"headshot,omitempty"`
-	Time                   string          `json:"time"`
-	TimeInSeconds          float64         `json:"timeInSeconds"`
-	Message                string          `json:"message,omitempty"`
-	Operator               Operator        `json:"operator,omitempty"`
-	DBNOBy                 string          `json:"dbnoBy,omitempty"`
-	FinishedBy             string          `json:"finishedBy,omitempty"`
-	BleedOut               bool            `json:"bleedOut,omitempty"`
+	Type          MatchUpdateType `json:"type"`
+	Username      string          `json:"username,omitempty"`
+	Target        string          `json:"target,omitempty"`
+	Headshot      *bool           `json:"headshot,omitempty"`
+	Time          string          `json:"time"`
+	TimeInSeconds float64         `json:"timeInSeconds"`
+	// Phase is the countdown the in-game timer was showing (Prep, Action or PostPlant). The
+	// timer restarts at every phase change, so TimeInSeconds alone is ambiguous.
+	Phase RoundPhase `json:"phase,omitempty"`
+	// ElapsedSeconds is the time since the action phase started, negative during prep. Unlike
+	// TimeInSeconds it never restarts, so it orders and compares events across phases.
+	ElapsedSeconds float64  `json:"elapsedSeconds"`
+	Message        string   `json:"message,omitempty"`
+	Operator       Operator `json:"operator,omitempty"`
+	DBNOBy         string   `json:"dbnoBy,omitempty"`
+	FinishedBy     string   `json:"finishedBy,omitempty"`
+	BleedOut       bool     `json:"bleedOut,omitempty"`
+	// Kill: the asset ID of the item that dealt the finishing blow, read from the kill packet. It
+	// uses the same IDs as Loadout, and may be another player's item (e.g. a deployed gadget).
+	WeaponID uint64 `json:"weaponID,omitempty"`
+	// Kill: the slot that holds WeaponID in the loadout of the player the kill packet names, ""
+	// for an item outside that loadout
+	WeaponSlot             WeaponSlot `json:"weaponSlot,omitempty"`
 	usernameFromScoreboard string
+	// Kill: the killer the kill packet names, kept when roundEnd credits the kill to another
+	// player from the scoreboard
+	feedKiller string
 }
 
 func (r *Reader) isValidScoreboardCorrection(correctedKiller string, target string) bool {
@@ -67,6 +83,12 @@ func (r *Reader) detectRevivesFromScore() {
 }
 
 func (r *Reader) recordReviveFromScore(candidate scoreReviveCandidate) {
+	// nobody can be downed during the preparation phase, so a +50 there is not a revive
+	// (seen at the start of a round file, where scores carry over from the previous round)
+	if candidate.Phase == PrepPhase {
+		log.Debug().Str("username", candidate.Username).Str("time", candidate.Time).Msg("revive_candidate_in_prep_ignored")
+		return
+	}
 	targets := r.unresolvedDBNOTargetsForReviver(candidate.Username, candidate.TimeInSeconds)
 	if len(targets) == 0 {
 		return
@@ -76,11 +98,13 @@ func (r *Reader) recordReviveFromScore(candidate scoreReviveCandidate) {
 		target = targets[0]
 	}
 	u := MatchUpdate{
-		Type:          Revive,
-		Username:      candidate.Username,
-		Target:        target,
-		Time:          candidate.Time,
-		TimeInSeconds: candidate.TimeInSeconds,
+		Type:           Revive,
+		Username:       candidate.Username,
+		Target:         target,
+		Time:           candidate.Time,
+		TimeInSeconds:  candidate.TimeInSeconds,
+		Phase:          candidate.Phase,
+		ElapsedSeconds: candidate.ElapsedSeconds,
 	}
 	r.insertMatchUpdateByTime(u)
 	log.Debug().
@@ -135,9 +159,16 @@ func (r *Reader) dbnoResolvedBetween(target string, dbnoTime float64, reviveTime
 	return false
 }
 
+// insertMatchUpdateByTime inserts update before the first later event. Events that both have a
+// phase are compared by ElapsedSeconds, which keeps its order across phase changes; otherwise by
+// the countdown timer.
 func (r *Reader) insertMatchUpdateByTime(update MatchUpdate) {
 	for i, existing := range r.MatchFeedback {
-		if existing.TimeInSeconds < update.TimeInSeconds {
+		later := existing.TimeInSeconds < update.TimeInSeconds
+		if existing.Phase != "" && update.Phase != "" {
+			later = existing.ElapsedSeconds > update.ElapsedSeconds
+		}
+		if later {
 			r.MatchFeedback = append(r.MatchFeedback[:i], append([]MatchUpdate{update}, r.MatchFeedback[i:]...)...)
 			return
 		}
@@ -163,6 +194,22 @@ func (i *MatchUpdateType) UnmarshalJSON(data []byte) (err error) {
 
 var activity2 = []byte{0x00, 0x00, 0x00, 0x22, 0xe3, 0x09, 0x00, 0x79}
 var killIndicator = []byte{0x22, 0xd9, 0x13, 0x3c, 0xba}
+
+// killWeaponField is the tag and size byte of the field right after a kill packet's headshot
+// byte; the value is the weapon's asset ID as a uint64 (little-endian). Verified upstream (in
+// prestonwillis10/r6-dissect) on Y8S1, Y8S2, Y9S1, Y11S1, Y11S2 and Y11S3.
+var killWeaponField = []byte{0x22, 0xF8, 0x6C, 0xDD, 0x65, 0x08}
+
+// peekKillWeapon returns the weapon asset ID of the kill packet field at r.offset, or 0 if the
+// field is not there or does not fit in the buffer. It never moves r.offset and never fails, so
+// an unknown packet layout cannot abort the round.
+func peekKillWeapon(r *Reader) uint64 {
+	value := r.offset + len(killWeaponField)
+	if value+8 > len(r.b) || !bytes.Equal(r.b[r.offset:value], killWeaponField) {
+		return 0
+	}
+	return binary.LittleEndian.Uint64(r.b[value : value+8])
+}
 
 func readMatchFeedback(r *Reader) error {
 	if r.Header.CodeVersion >= Y9S1Update3 {
@@ -253,6 +300,11 @@ func readMatchFeedback(r *Reader) error {
 			*headshotPtr = true
 		}
 		u.Headshot = headshotPtr
+		u.WeaponID = peekKillWeapon(r)
+		u.feedKiller = username
+		if u.WeaponID == 0 {
+			log.Debug().Str("killer", username).Msg("kill weapon field not found")
+		}
 		isFinishOff := false
 		savedOffset := r.offset
 		if err = r.Skip(20); err == nil {

@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/redraskal/r6-dissect/dissect"
@@ -149,8 +151,14 @@ func writeMatch(in *os.File, format OutputFormat, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := m.Read(); !dissect.Ok(err) {
-		return err
+	if err := m.Read(); err != nil {
+		var incomplete *dissect.IncompleteMatchError
+		if !errors.As(err, &incomplete) || len(incomplete.Skipped) == incomplete.Total {
+			return err
+		}
+		for _, s := range incomplete.Skipped {
+			log.Error().Err(s.Err).Str("file", filepath.Base(s.Path)).Msg("round skipped: the file could not be read")
+		}
 	}
 	if format == Excel {
 		return m.WriteExcel(out)
@@ -178,6 +186,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		GadgetDeployments  []dissect.GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []dissect.EntityPositions   `json:"movements,omitempty"`
 		LocationEvents     []dissect.LocationEvent     `json:"locationEvents,omitempty"`
+		Warnings           []dissect.ReadWarning       `json:"warnings,omitempty"`
 		Analysis           *dissect.RoundAnalysis      `json:"analysis,omitempty"`
 	}
 	if err := r.Read(); !dissect.Ok(err) {
@@ -195,6 +204,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		GadgetDeployments:  r.GadgetDeployments,
 		Movements:          r.Movements,
 		LocationEvents:     r.LocationEvents,
+		Warnings:           r.Warnings,
 	}
 	if viper.GetBool("analyze") {
 		o.Analysis = dissect.AnalyzeRound(r)

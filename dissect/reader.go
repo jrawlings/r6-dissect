@@ -3,11 +3,13 @@ package dissect
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"io"
 	"math"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 
@@ -24,6 +26,7 @@ type Reader struct {
 	listeners                [][]func(r *Reader) error
 	time                     float64 // in seconds
 	timeRaw                  string  // raw dissect format
+	clock                    roundClock
 	lastDefuserPlayerIndex   int
 	planted                  bool
 	defuserDisabling         bool
@@ -44,8 +47,12 @@ type Reader struct {
 	positionRawAfter         map[byte][][]byte   // raw bytes after XYZ per entity for quaternion calibration
 	roomEntityToPlayer       map[byte]int        // maps room entity bytes to player indices for location tracking
 	roomEntityOrder          []byte              // tracks entity bytes in first-appearance order (first 10 = players)
+	inventory                *inventoryState     // Y8S1+: player inventories for loadouts
+	healthToSlot             map[[4]byte][4]byte // Y10S4+: maps a health component entity ID to its player slot entity ID
+	healthSamples            []healthSample      // Y10S4+: current health values of all health components, in read order
 	Header                   Header              `json:"header"`
 	MatchFeedback            []MatchUpdate       `json:"matchFeedback"`
+	Warnings                 []ReadWarning       `json:"warnings,omitempty"` // listeners that failed, see ReadWarning
 	UtilityEvents            []UtilityEvent      `json:"utilityEvents,omitempty"`
 	CameraDestructions       []CameraDestruction `json:"cameraDestructions,omitempty"`
 	DroneDestructions        []DroneDestruction  `json:"droneDestructions,omitempty"`
@@ -77,6 +84,8 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 		positionsByEntity:      make(map[byte]*EntityPositions),
 		positionRawAfter:       make(map[byte][][]byte),
 		roomEntityToPlayer:     make(map[byte]int),
+		healthToSlot:           make(map[[4]byte][4]byte),
+		MatchFeedback:          make([]MatchUpdate, 0),
 		UtilityEvents:          make([]UtilityEvent, 0),
 		CameraDestructions:     make([]CameraDestruction, 0),
 		DroneDestructions:      make([]DroneDestruction, 0),
@@ -110,6 +119,11 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 	r.Listen([]byte{0x4D, 0x73, 0x7F, 0x9E}, readScoreboardAssists)
 	r.Listen([]byte{0x1C, 0xD2, 0xB1, 0x9D}, readScoreboardKills)
 	r.Listen([]byte{0x60, 0x73, 0x85, 0xFE}, readPosition)
+	if r.Header.CodeVersion >= Y10S4 {
+		r.Listen(healthLinkIndicator, readHealthLink)
+		r.Listen(healthValueIndicator, readHealthValue)
+	}
+	r.listenLoadouts()
 	return r, err
 }
 
@@ -201,78 +215,91 @@ type match struct {
 	listenerIndex int
 }
 
-func (r *Reader) worker(start int, end int, wg *sync.WaitGroup, matches chan<- match) {
-	defer wg.Done()
-	indexes := make([]int, len(r.queries))
-	log.Debug().Int("start", start).Int("end", end).Msg("worker")
-	for i := start; i <= end; i++ {
-		for j, query := range r.queries {
-			if r.b[i] == query[indexes[j]] {
-				indexes[j]++
-				if indexes[j] == len(query) {
-					indexes[j] = 0
-					matches <- match{i, j}
-				}
-			} else {
-				indexes[j] = 0
-			}
-		}
+// findQueries returns every occurrence of every query in r.b[start:end],
+// ordered by offset and then by listener index (registration order).
+//
+// Each query is searched for on its own with bytes.Index over the whole
+// range, so an occurrence is never lost to a block split or to a partial
+// match of the same query that started a few bytes earlier. After an
+// occurrence the search resumes past its last byte, so occurrences of one
+// query never overlap. An empty query matches nothing.
+func (r *Reader) findQueries(start, end int) []match {
+	if start < 0 || end > len(r.b) || start >= end {
+		return nil
 	}
+	b := r.b[start:end]
+	found := make([][]match, len(r.queries))
+	var wg sync.WaitGroup
+	for j, query := range r.queries {
+		if len(query) == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func(j int, query []byte) {
+			defer wg.Done()
+			var out []match
+			for i := 0; i <= len(b)-len(query); {
+				k := bytes.Index(b[i:], query)
+				if k < 0 {
+					break
+				}
+				i += k + len(query)
+				out = append(out, match{offset: start + i - 1, listenerIndex: j})
+			}
+			found[j] = out
+		}(j, query)
+	}
+	wg.Wait()
+	matches := slices.Concat(found...)
+	slices.SortFunc(matches, func(a, b match) int {
+		return cmp.Or(cmp.Compare(a.offset, b.offset), cmp.Compare(a.listenerIndex, b.listenerIndex))
+	})
+	return matches
 }
 
 // Read continues reading the replay past the header until the EOF.
-func (r *Reader) Read() (err error) {
-	numWorkers := 5
-	var wg sync.WaitGroup
-	channel := make(chan match, 300)
-	start := r.offset
+//
+// It returns an error only when the replay has no data after its header
+// (ErrNoReplayData). A listener that fails is skipped for that one packet and
+// recorded in Warnings; every later listener and the end-of-round work still run.
+func (r *Reader) Read() error {
+	if r.offset >= len(r.b) {
+		// nothing after the header to scan
+		return ErrNoReplayData
+	}
 	end := len(r.b)
 	if r.readPartial {
 		end /= 3
 	}
-	blockSize := int(math.Floor(float64(end-start) / float64(numWorkers)))
-	log.Debug().Int("workers", numWorkers).Int("blockSize", blockSize).Send()
-	wg.Add(numWorkers)
-	for i := 0; i < numWorkers; i++ {
-		blockStart := r.offset + (i * blockSize)
-		blockEnd := blockStart + blockSize
-		if i > 0 {
-			blockStart += 1
-		}
-		if i == numWorkers-1 {
-			blockEnd = end - 1
-		}
-		go r.worker(blockStart, blockEnd, &wg, channel)
-	}
-	go func() {
-		wg.Wait()
-		close(channel)
-	}()
-	matches := make([]match, 0)
-	log.Debug().Msg("reading from channel")
-	for match := range channel {
-		matches = append(matches, match)
-	}
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].offset < matches[j].offset
-	})
+	matches := r.findQueries(r.offset, end)
 	log.Debug().Int("matches", len(matches)).Msg("calling listeners")
 	for _, entry := range matches {
 		for _, listener := range r.listeners[entry.listenerIndex] {
 			r.offset = entry.offset + 1
-			if err = listener(r); err != nil {
-				return
+			n := len(r.MatchFeedback)
+			if err := listener(r); err != nil {
+				r.listenerFailed(entry.listenerIndex, listener, entry.offset, err)
 			}
+			r.stampNew(n)
 		}
 	}
 	if !r.readPartial {
+		n := len(r.MatchFeedback)
+		// before roundEnd: scoreboard kill reconciliation checks kill weapons against loadouts
+		r.applyLoadouts()
 		r.roundEnd()
+		r.stampNew(n)
 		r.detectRevivesFromScore()
 		r.detectBleedouts()
 		r.finalizePositions()
+		r.backfillLeadingUpdates()
+		// after revives are inserted, which carry the phase of their score update
+		r.relabelPostPlantWithoutPlant()
+		// after applyLoadouts, which it reads
+		r.classifyKillWeapons()
 	}
 	r.b = nil
-	return err
+	return nil
 }
 
 // ReadPartial continues reading the replay past the header until the full player list is read.
@@ -293,7 +320,7 @@ func (r *Reader) Listen(pattern []byte, callback func(r *Reader) error) {
 	for i = 0; i < len(r.queries); i++ {
 		if bytes.Equal(r.queries[i], pattern) {
 			r.listeners[i] = append(r.listeners[i], callback)
-			break
+			return
 		}
 	}
 	r.queries = append(r.queries, pattern)
@@ -639,6 +666,15 @@ func (r *Reader) extractRotations(ep *EntityPositions, quatOffsets []int) {
 				ep.Positions[i].Pitch = pitch
 				break // Use first valid quaternion (highest priority offset)
 			}
+		}
+	}
+}
+
+// stampNew stamps match updates appended since index n that do not have a phase yet.
+func (r *Reader) stampNew(n int) {
+	for i := n; i < len(r.MatchFeedback); i++ {
+		if r.MatchFeedback[i].Phase == "" {
+			r.stamp(&r.MatchFeedback[i])
 		}
 	}
 }

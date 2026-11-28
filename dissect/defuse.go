@@ -141,8 +141,17 @@ func readDefuserTimer(r *Reader) error {
 		Time:          r.timeRaw,
 		TimeInSeconds: r.time,
 	}
+	if eventType == DefuserPlantComplete {
+		// the timer can jump to the defuser countdown before this packet is read
+		r.stampPlantComplete(&u)
+	} else {
+		r.stamp(&u)
+	}
 	r.MatchFeedback = append(r.MatchFeedback, u)
 	log.Debug().Interface("match_update", u).Send()
+	if eventType == DefuserPlantComplete {
+		r.startPostPlant()
+	}
 
 	// Y10S4+: if we couldn't determine the player, mark this event as pending
 	// so the scoreboard score handler can identify the player via the +100 score bonus.

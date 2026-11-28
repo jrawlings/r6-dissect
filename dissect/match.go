@@ -3,6 +3,7 @@ package dissect
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ type MatchReader struct {
 	Root   *os.File
 	paths  []string
 	rounds []*Reader
+	errs   []*RoundError // rounds that could not be read, see SkippedRounds
 
 	queries   [][]byte
 	listeners [][]func(r *Reader) error
@@ -32,6 +34,7 @@ func NewMatchReader(in *os.File) (m *MatchReader, err error) {
 		Root:   in,
 		paths:  paths,
 		rounds: make([]*Reader, len(paths)),
+		errs:   make([]*RoundError, len(paths)),
 	}
 	return
 }
@@ -43,7 +46,7 @@ func (m *MatchReader) Listen(pattern []byte, callback func(r *Reader) error) {
 	for i = 0; i < len(m.queries); i++ {
 		if bytes.Equal(m.queries[i], pattern) {
 			m.listeners[i] = append(m.listeners[i], callback)
-			break
+			return
 		}
 	}
 	m.queries = append(m.queries, pattern)
@@ -57,31 +60,92 @@ func (m *MatchReader) read(i int) error {
 	if m.rounds[i] != nil {
 		return nil
 	}
-	f, err := os.Open(m.paths[i])
-	if err != nil {
-		return err
+	if m.errs[i] != nil {
+		return m.errs[i]
 	}
-	defer f.Close()
-	r, err := NewReader(f)
+	r, err := m.readRound(m.paths[i])
 	if err != nil {
-		return err
+		m.errs[i] = &RoundError{Index: i, Path: m.paths[i], Err: err}
+		return m.errs[i]
 	}
 	m.rounds[i] = r
-	for i = 0; i < len(m.queries); i++ {
-		for _, listener := range m.listeners[i] {
-			r.Listen(m.queries[i], listener)
-		}
-	}
-	return r.Read()
+	return nil
 }
 
-func (m *MatchReader) Read() error {
-	for i := range m.paths {
-		if err := m.read(i); err != nil {
-			return err
+// readRound reads one round file. A round whose Read failed is discarded,
+// because its round end never ran and its derived data cannot be trusted.
+// A panic while reading (a parser bug on an unexpected packet) is returned as
+// an error, so one bad round file cannot take down the whole match.
+func (m *MatchReader) readRound(path string) (r *Reader, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Error().Str("file", path).Interface("panic", p).Msg("round read panicked; skipping this round")
+			r, err = nil, fmt.Errorf("dissect: panic while reading round: %v", p)
+		}
+	}()
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r, err = NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	for q := 0; q < len(m.queries); q++ {
+		for _, listener := range m.listeners[q] {
+			r.Listen(m.queries[q], listener)
 		}
 	}
+	if err := r.Read(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Read reads every round file. Unreadable files are skipped and reported
+// in the returned *IncompleteMatchError; the readable rounds are kept.
+func (m *MatchReader) Read() error {
+	var skipped []*RoundError
+	for i := range m.paths {
+		if err := m.read(i); err != nil {
+			var re *RoundError
+			if !errors.As(err, &re) {
+				return err
+			}
+			skipped = append(skipped, re)
+		}
+	}
+	if len(skipped) > 0 {
+		return &IncompleteMatchError{Skipped: skipped, Total: len(m.paths)}
+	}
 	return nil
+}
+
+// SkippedRounds returns the round files that could not be read, in file order.
+func (m *MatchReader) SkippedRounds() []*RoundError {
+	skipped := make([]*RoundError, 0)
+	for _, e := range m.errs {
+		if e != nil {
+			skipped = append(skipped, e)
+		}
+	}
+	return skipped
+}
+
+// SkippedRound is the JSON form of a round file that could not be read.
+type SkippedRound struct {
+	File  string `json:"file"`
+	Index int    `json:"index"`
+	Error string `json:"error"`
+}
+
+func (m *MatchReader) skippedRoundsJSON() []SkippedRound {
+	var skipped []SkippedRound
+	for _, e := range m.SkippedRounds() {
+		skipped = append(skipped, SkippedRound{File: path.Base(e.Path), Index: e.Index, Error: e.Err.Error()})
+	}
+	return skipped
 }
 
 func (m *MatchReader) FirstRound() (r *Reader, err error) {
@@ -120,6 +184,9 @@ func (m *MatchReader) WriteExcel(out io.Writer) error {
 	c := newExcelCompass(f, "Match")
 
 	for i, r := range m.rounds {
+		if r == nil { // a skipped round, see SkippedRounds
+			continue
+		}
 		sheet := fmt.Sprintf("Round %d", i+1)
 		_, err := f.NewSheet(sheet)
 		if err != nil {
@@ -296,14 +363,19 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []EntityPositions   `json:"movements,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
+		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
 	type output struct {
-		Rounds      []round            `json:"rounds"`
-		PlayerStats []PlayerMatchStats `json:"stats"`
-		Analysis    *MatchAnalysis     `json:"analysis,omitempty"`
+		Rounds        []round            `json:"rounds"`
+		PlayerStats   []PlayerMatchStats `json:"stats"`
+		SkippedRounds []SkippedRound     `json:"skippedRounds,omitempty"`
+		Analysis      *MatchAnalysis     `json:"analysis,omitempty"`
 	}
 	rounds := make([]round, 0)
 	for _, r := range m.rounds {
+		if r == nil { // a skipped round, see SkippedRounds
+			continue
+		}
 		rounds = append(rounds, round{
 			Header:             r.Header,
 			MatchFeedback:      r.MatchFeedback,
@@ -316,13 +388,15 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 			GadgetDeployments:  r.GadgetDeployments,
 			Movements:          r.Movements,
 			LocationEvents:     r.LocationEvents,
+			Warnings:           r.Warnings,
 		})
 	}
 	encoder := json.NewEncoder(out)
 	return encoder.Encode(output{
-		Rounds:      rounds,
-		PlayerStats: m.PlayerStats(),
-		Analysis:    AnalyzeMatch(m),
+		Rounds:        rounds,
+		PlayerStats:   m.PlayerStats(),
+		SkippedRounds: m.skippedRoundsJSON(),
+		Analysis:      AnalyzeMatch(m),
 	})
 }
 
@@ -339,13 +413,18 @@ func (m *MatchReader) Data() any {
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []EntityPositions   `json:"movements,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
+		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
 	type output struct {
-		Rounds      []round            `json:"rounds"`
-		PlayerStats []PlayerMatchStats `json:"stats"`
+		Rounds        []round            `json:"rounds"`
+		PlayerStats   []PlayerMatchStats `json:"stats"`
+		SkippedRounds []SkippedRound     `json:"skippedRounds,omitempty"`
 	}
 	rounds := make([]round, 0)
 	for _, r := range m.rounds {
+		if r == nil { // a skipped round, see SkippedRounds
+			continue
+		}
 		rounds = append(rounds, round{
 			Header:             r.Header,
 			MatchFeedback:      r.MatchFeedback,
@@ -358,11 +437,13 @@ func (m *MatchReader) Data() any {
 			GadgetDeployments:  r.GadgetDeployments,
 			Movements:          r.Movements,
 			LocationEvents:     r.LocationEvents,
+			Warnings:           r.Warnings,
 		})
 	}
 	return output{
-		Rounds:      rounds,
-		PlayerStats: m.PlayerStats(),
+		Rounds:        rounds,
+		PlayerStats:   m.PlayerStats(),
+		SkippedRounds: m.skippedRoundsJSON(),
 	}
 }
 
