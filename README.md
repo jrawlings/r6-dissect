@@ -1,94 +1,266 @@
-# r6-dissect
-[![](https://discordapp.com/api/guilds/936737628756271114/widget.png?style=shield)](https://discord.gg/XdEXWQZZAa)
-[![Go Reference](https://pkg.go.dev/badge/github.com/redraskal/r6-dissect.svg)](https://pkg.go.dev/github.com/redraskal/r6-dissect)
+# r6-dissect (jrawlings fork)
 
-Match Replay API/CLI for Rainbow Six: Siege's Dissect (.rec) format.
+Match replay parser, CLI and Go library for Rainbow Six Siege's Dissect (`.rec`) replay format.
 
-Supports replays from **Y7S1 through Y11S3** (and counting).
+Supports replays from **Y7S1 through Y11S3**.
 
-Download the latest version here: https://github.com/redraskal/r6-dissect/releases
+This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) by way of
+[ImAAhmad/r6-dissect](https://github.com/ImAAhmad/r6-dissect), with features and fixes ported from
+[prestonwillis10/r6-dissect](https://github.com/prestonwillis10/r6-dissect). See
+[What this fork adds](#what-this-fork-adds).
 
-## Features
-- **Match Info** — Game version, map, gamemode, match type, teams, players, operators
-- **Match Feedback** — Kills, headshots, DBNOs, objective locates, defuser plants/disables, BattlEye bans, DCs
-- **Scoreboard** — Per-player kills, assists, deaths, and scores with kill/death reconciliation
-- **Player Movement** — XYZ position tracking for all 10 players, mapped by entity ID with team assignment
-- **Player Rotation** — Yaw and pitch aim angles via quaternion extraction (auto-calibrated per entity)
-- **Tactical Events** — Camera destructions, drone destructions, reinforcements, barricades, gadget deployments
-- **Output Formats** — JSON or Excel (.xlsx)
+> **Work in progress.** The output format can still change. Fields marked *experimental* below are
+> best-effort reverse engineering: use them, but check them before you rely on them.
 
-### See roadmap at https://github.com/users/redraskal/projects/1.
+## Contents
 
-## CLI Usage
-Print a match overview by specifying a match folder or .rec file:
+- [What it extracts](#what-it-extracts)
+- [Install](#install)
+- [CLI usage](#cli-usage)
+- [Output reference](#output-reference)
+- [Using it as a Go library](#using-it-as-a-go-library)
+- [What this fork adds](#what-this-fork-adds)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [Credits](#credits)
+
+## What it extracts
+
+| Area | What you get |
+| --- | --- |
+| Match info | Game version, map, game mode, match type (Ranked, Quick Match, …), match ID, bomb site, teams, scores, round winner and how the round was won |
+| Players | Username, Ubisoft profile ID, team, operator (after attacker swaps), spawn, **loadout** (primary, secondary, gadget, ability) |
+| Kill feed | Kills, deaths, downs (DBNO), revives, headshots, plant/disable start and complete, objective locates, operator swaps, BattlEye bans, disconnects |
+| Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
+| Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
+| Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, 1vX clutches |
+| Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
+| Movement | Positions and aim angles for all 10 players *(experimental, see limitations)* |
+| Anti-cheat | Optional aim analysis per player (`--analyze`) *(experimental)* |
+| Robustness | Unreadable packets become `warnings`, unreadable round files become `skippedRounds`; the rest of the match still parses |
+| Output | JSON for a round or a whole match, or an Excel workbook for a match |
+
+## Install
+
+There are no prebuilt releases for this fork yet. Build it with Go 1.24 or newer:
+
 ```bash
-r6-dissect --info Match-2026-03-26_21-19-17-21932
-# or
-r6-dissect --info Match-2026-03-26_21-19-17-21932-R01.rec
+git clone https://github.com/jrawlings/r6-dissect
+cd r6-dissect
+go build -o r6-dissect .        # r6-dissect.exe on Windows
 ```
-Export round stats to a JSON file:
+
+To build for Windows from another OS: `GOOS=windows GOARCH=amd64 go build -o r6-dissect.exe .`
+
+To build without network access later, run `go mod vendor` once while online; `go build` then uses
+the `vendor/` folder.
+
+## CLI usage
+
+Replays live in the game's `MatchReplay` folder, one folder per match
+(`Match-<date>_<time>-<id>`) with one `.rec` file per round
+(`…-R01.rec`, `…-R02.rec`, …).
+
 ```bash
-r6-dissect Match-2026-03-26_21-19-17-21932-R01.rec -o round.json
+# Print the header of a match or round (version, map, players, …)
+r6-dissect --info Match-2026-11-28_14-21-05-31716
+r6-dissect --info Match-2026-11-28_14-21-05-31716/Match-2026-11-28_14-21-05-31716-R01.rec
+
+# A whole match to JSON (all rounds plus match totals)
+r6-dissect Match-2026-11-28_14-21-05-31716 -o match.json
+
+# A whole match to Excel (one sheet per round plus a match sheet)
+r6-dissect Match-2026-11-28_14-21-05-31716 -o match.xlsx
+
+# One round to JSON
+r6-dissect Match-2026-11-28_14-21-05-31716/Match-2026-11-28_14-21-05-31716-R01.rec -o round.json
+
+# Add the aim analysis to the JSON
+r6-dissect Match-2026-11-28_14-21-05-31716 --analyze -o match.json
+
+# Write JSON to stdout instead of a file
+r6-dissect Match-2026-11-28_14-21-05-31716
+
+# Pipe a round file in on stdin (JSON to stdout)
+cat Match-2026-11-28_14-21-05-31716-R01.rec | r6-dissect
 ```
-Example output (abbreviated):
-```json
+
+| Flag | Meaning |
+| --- | --- |
+| `-o, --output <path>` | Output file. The extension picks the format (`.json` or `.xlsx`) unless `--format` is given |
+| `-f, --format json\|excel` | Output format. Excel needs a match folder |
+| `--info` | Print the replay header only (fast) |
+| `--analyze` | Add the per-player aim analysis to the JSON output |
+| `-p, --dump` | Write the decompressed replay bytes, for reverse engineering |
+| `-d, --debug` | Verbose logging to stderr |
+| `-v, --version` | Print the version |
+
+Exit behaviour for a match: if some round files can't be read, they are skipped, logged, and listed
+under `skippedRounds`, and the command still succeeds. It fails only when no round can be read.
+
+## Output reference
+
+### Match JSON
+
+```jsonc
 {
-  "gameVersion": "Y11S1_Alpha03",
-  "codeVersion": 9578674,
-  "timestamp": "2026-03-25T23:16:52Z",
+  "rounds": [ /* one round object per readable round file, see below */ ],
+  "stats": [ /* per-player match totals */ ],
+  "skippedRounds": [ { "file": "…-R03.rec", "index": 2, "error": "…" } ],  // only when a round failed
+  "analysis": { /* only with --analyze */ }
+}
+```
+
+### Round JSON
+
+A round is its header fields plus `matchFeedback`, `stats` and the event lists. Abbreviated, from a
+real Y11S3 ranked round:
+
+```jsonc
+{
+  "gameVersion": "Y11S3_Alpha04",
+  "codeVersion": 10048442,
+  "timestamp": "2026-11-28T14:22:10Z",
   "matchType": { "name": "Ranked", "id": 2 },
-  "map": { "name": "Kafe Dostoyevsky", "id": 434715462383 },
+  "matchID": "07d4462d-2fcf-4daf-9f5d-30db4cff29c8",
+  "map": { "name": "KafeDostoyevskyY10", "id": 413845419788 },
   "gamemode": { "name": "Bomb", "id": 327933806 },
+  "site": "3F Bar, 3F Cocktail Lounge",
+  "roundNumber": 0,
   "teams": [
-    { "name": "YOUR TEAM", "score": 1, "won": true, "winCondition": "KilledOpponents", "role": "Attack" },
-    { "name": "OPPONENTS", "score": 0, "won": false, "role": "Defense" }
+    { "name": "YOUR TEAM", "startingScore": 0, "score": 0, "won": false, "role": "Attack" },
+    { "name": "ENEMY TEAM", "startingScore": 0, "score": 1, "won": true, "winCondition": "KilledOpponents", "role": "Defense" }
   ],
   "players": [
     {
-      "id": 1830934665040226621,
-      "username": "IanFiftyForty",
+      "username": "jrawlings",
+      "profileID": "f4864b45-…",
       "teamIndex": 0,
-      "operator": { "name": "Oryx", "id": 104189664155 }
+      "operator": { "name": "Brava", "id": 288200866821 },
+      "spawn": "Park",
+      "loadout": { "primary": 38581443640, "secondary": 139558931725, "gadget": 133651070240, "ability": 288200866756 }
     }
   ],
   "matchFeedback": [
-    { "type": "Kill", "username": "ReithYT", "target": "Ambatakum.", "headshot": false, "time": "1:51", "timeInSeconds": 111 }
+    { "type": { "name": "DBNO", "id": 11 }, "username": "ShelyBelly", "target": "mrkanttwist",
+      "time": "2:39", "timeInSeconds": 159, "phase": "Action", "elapsedSeconds": 20 },
+    { "type": { "name": "Kill", "id": 0 }, "username": "ShelyBelly", "target": "mrkanttwist", "headshot": false,
+      "time": "2:34", "timeInSeconds": 154, "phase": "Action", "elapsedSeconds": 25,
+      "dbnoBy": "ShelyBelly", "weaponID": 53995319912, "weaponSlot": "primary" }
   ],
-  "movements": [
-    {
-      "entityId": 160,
-      "username": "IanFiftyForty",
-      "team": "Attack",
-      "positions": [
-        { "x": -12.87, "y": -63.22, "z": 0.264, "yaw": -180, "pitch": 5.3 }
-      ]
-    }
-  ]
+  "stats": [
+    { "username": "jrawlings", "score": 290, "kills": 2, "dbnos": 0, "revives": 0, "died": true,
+      "assists": 0, "headshots": 2, "headshotPercentage": 100, "damageTaken": 100 }
+  ],
+  "cameraDestructions": [ { "destroyedBy": "Tomiokaa_", "time": 20 } ],
+  "droneDestructions": [ { "destroyedBy": "Kre8tive_Ninja", "time": 24 } ],
+  "gadgetDeployments": [ { "username": "hydro00", "operator": "Mute", "gadgetType": "Signal Disruptor", "time": 31 } ],
+  "movements": [ { "entityId": 32, "username": "Kre8tive_Ninja", "team": "Attack", "positions": [ { "x": 0.02, "y": 0.07, "z": 0.97 } ] } ],
+  "warnings": [ /* only when a packet failed to parse */ ]
 }
 ```
-Export the entire match:
+
+#### Header
+
+| Field | Notes |
+| --- | --- |
+| `gameVersion`, `codeVersion` | Season build string and numeric build |
+| `timestamp`, `matchID` | When the round was recorded; the match's ID (shared by all its rounds) |
+| `matchType` | `Ranked`, `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
+| `gamemode`, `map` | Names, or `GameMode(<id>)` / `Map(<id>)` for ones it can't name yet |
+| `site` | The bomb site played. Absent in modes without sites |
+| `roundNumber`, `overtimeRoundNumber`, `roundsPerMatch`, `roundsPerMatchOvertime` | Round counters (0-based) |
+| `teams[]` | `name` (from the recording player's view), `startingScore`, `score`, `won`, `winCondition` (`KilledOpponents`, `DefusedBomb`, `DisabledDefuser`, `Time`), `role` (`Attack`/`Defense`). An abandoned or remade round (Y9S4+) has `won: false` on both teams and no `winCondition` |
+| `recordingPlayerID`, `recordingProfileID` | Who recorded the replay |
+| `gmSettings`, `playlistCategory`, `additionalTags` | Raw game-mode settings |
+
+#### Players
+
+| Field | Notes |
+| --- | --- |
+| `username`, `profileID`, `id` | Ubisoft name and IDs |
+| `teamIndex` | Index into `teams` |
+| `operator` | `{name, id}`; reflects attacker operator swaps during prep |
+| `spawn` | Attacker spawn point, or the defended site for defenders |
+| `loadout` | Y8S1+. `primary`, `secondary`, `gadget`, `ability` as game asset IDs at the end of prep. IDs are not translated to names |
+| `heroName`, `alliance`, `roleName`, `roleImage`, `rolePortrait` | Raw header values |
+
+#### Kill feed (`matchFeedback`)
+
+Event types: `Kill`, `Death`, `DBNO`, `Revive`, `DefuserPlantStart`, `DefuserPlantComplete`,
+`DefuserDisableStart`, `DefuserDisableComplete`, `LocateObjective`, `OperatorSwap`, `Battleye`,
+`PlayerLeave`, `Other`.
+
+| Field | Notes |
+| --- | --- |
+| `type` | `{name, id}` |
+| `username`, `target` | Actor and victim. For a `Death` with no killer, `username` is the player who died |
+| `time`, `timeInSeconds` | The in-game timer as shown. It restarts each phase, so don't compare it across phases |
+| `phase` | `Prep`, `Action` or `PostPlant` |
+| `elapsedSeconds` | Seconds since the action phase started; negative in prep; keeps counting after a plant. Use this to order or compare events |
+| `headshot` | Kills only |
+| `weaponID`, `weaponSlot` | Kills (and downs): the finishing item's asset ID, and the slot (`primary`, `secondary`, `gadget`, `ability`) it held in the killer's loadout. No slot means the item wasn't in that loadout, e.g. a deployed gadget |
+| `dbnoBy`, `finishedBy`, `bleedOut` | Who downed the target, who finished them, and whether they bled out |
+| `operator` | For `OperatorSwap` |
+| `message` | For `Other` |
+
+#### Stats
+
+Round `stats[]`: `username`, `score`, `kills`, `died`, `assists`, `dbnos`, `revives`,
+`headshots`, `headshotPercentage`, `damageTaken` (Y10S4+, HP lost from any source; boost-health decay
+excluded), and for the last player standing on the winning side `1vX` and `clutchDetail`
+(`opponentsAlive`, `timeStarted`, `won`, `kills`).
+
+Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`, `revives`,
+`headshots`, `headshotPercentage`, `damageTaken`.
+
+#### Utility and movement *(experimental)*
+
+| Field | Notes |
+| --- | --- |
+| `gadgetDeployments[]` | `username`, `operator`, `gadgetType`, `time` |
+| `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time` (inferred from score changes) |
+| `reinforcements[]`, `barricades[]`, `utilityEvents[]` | When present in the replay |
+| `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
+| `movements[]` | Per entity: `entityId`, `username`, `team`, `positions[]` of `x`, `y`, `z`, `yaw`, `pitch` |
+
+`time` in these lists is the raw in-game timer, not `elapsedSeconds`.
+
+#### Warnings
+
+`warnings[]` lists parsers that failed on a packet: `listener`, `pattern`, `error`, `count`,
+`firstOffset`. The failing packet is skipped; everything else in the round is still read.
+
+### Aim analysis (`--analyze`) *(experimental)*
+
+Built for spotting cheaters, but usable as a self-check. Per player, per round and summed for the
+match: how often the crosshair is on an enemy (overall and beyond 20 m), average angle to the nearest
+enemy, crosshair passes, flick speed (`maxAngularSnap`, `avgAngularVelocity`, `p99AngularVelocity`),
+snaps that land on a target, a tracking score, approach curvature, and a list of `suspiciousEvents`
+with a severity. It is computed from `movements`, so it inherits their limitations.
+
+### Excel
+
+One sheet per round (player statistics with operator and 1vX, round info with the opening kill and
+death, the kill/death feed, and trades) and a match sheet with per-player totals.
+
+## Using it as a Go library
+
+The module path is still `github.com/redraskal/r6-dissect`, so imports stay the same. Point your
+module at a clone of this fork with a `replace` directive:
+
 ```bash
-r6-dissect Match-2026-03-26_21-19-17-21932 -o match.json
-```
-Export an Excel spreadsheet:
-```bash
-r6-dissect Match-2026-03-26_21-19-17-21932 -o match.xlsx
-```
-Output JSON to stdout:
-```bash
-# entire match
-r6-dissect Match-2026-03-26_21-19-17-21932
-# single round
-r6-dissect Match-2026-03-26_21-19-17-21932-R01.rec
+git clone https://github.com/jrawlings/r6-dissect ../r6-dissect
+go mod edit -replace github.com/redraskal/r6-dissect=../r6-dissect
+go mod tidy
 ```
 
-See example outputs in [/examples](https://github.com/redraskal/r6-dissect/tree/main/examples).
-
-## Importing a .rec file
 ```go
 package main
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"os"
 
@@ -96,7 +268,8 @@ import (
 )
 
 func main() {
-	f, err := os.Open("Match-2026-03-26_21-19-17-21932-R01.rec")
+	// one round
+	f, err := os.Open("Match-2026-11-28_14-21-05-31716-R01.rec")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -105,21 +278,87 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Use r.ReadPartial() for faster reads with less data
-	// dissect.Ok(err) returns true if the error only pertains to EOF (read was successful)
-	if err := r.Read(); !dissect.Ok(err) {
+	// r.ReadPartial() is faster and reads only up to the player list
+	if err := r.Read(); err != nil {
+		log.Fatal(err) // only dissect.ErrNoReplayData; packet failures land in r.Warnings
+	}
+	for _, u := range r.MatchFeedback {
+		fmt.Println(u.Type, u.Username, u.Target, u.Phase, u.ElapsedSeconds, u.WeaponSlot)
+	}
+
+	// a whole match
+	dir, _ := os.Open("Match-2026-11-28_14-21-05-31716")
+	m, err := dissect.NewMatchReader(dir)
+	if err != nil {
 		log.Fatal(err)
 	}
-	print(r.Header.GameVersion) // Y11S1_Alpha03
+	if err := m.Read(); err != nil {
+		var incomplete *dissect.IncompleteMatchError
+		if !errors.As(err, &incomplete) {
+			log.Fatal(err)
+		}
+		// some rounds were skipped; the rest are readable, see m.SkippedRounds()
+	}
+	_ = m.WriteJSON(os.Stdout)
 }
 ```
 
-## Updating Operator Data
-When new operators are added to the game, regenerate the operator roles mapping:
-```bash
-go generate ./dissect/...
-```
-This scrapes the current operator list from Ubisoft's website and updates `dissect/operator_roles.go`.
+`exports/` builds the parser as a C shared library exposing `dissect_read`, for use from other
+languages. `examples/` shows calling the CLI from Bun and Python by piping a round file into it.
 
-#
-I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.
+## What this fork adds
+
+On top of ImAAhmad/r6-dissect (which adds movement, aim angles, utility events, scoreboard
+reconciliation, clutches and the aim analysis to redraskal's original):
+
+- **Round clock**: `phase` and `elapsedSeconds` on every event; plant completions are stamped at the
+  last action-phase tick instead of the defuser countdown (previously every plant read 0:44).
+- **Kill weapons and loadouts**: `weaponID`, `weaponSlot` and player `loadout`.
+- **Damage taken** per player per round and per match (Y10S4+).
+- **No all-or-nothing failures**: a failing packet becomes a `warnings` entry instead of abandoning
+  the round, an unreadable or crashing round file becomes a `skippedRounds` entry instead of failing
+  the match, and the pattern matcher no longer drops matches at block boundaries.
+- **Kill credit check**: scoreboard reconciliation no longer moves a kill away from the player the
+  kill packet names when the kill weapon is in that player's loadout and the other player neither
+  carries it nor downed the victim.
+- **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
+  mid-match without a scoreboard row.
+- Score-based revives seen during prep are ignored; a pattern registered twice no longer runs its
+  parsers twice.
+
+Ported pieces are credited to prestonwillis10/r6-dissect in the code.
+
+## Known limitations
+
+- **Weapon and gadget names**: loadouts and kill weapons are asset IDs. The same ID can appear for
+  operators who can't share that weapon, so IDs aren't reliably mapped to gun names.
+- **Movement** *(experimental)*: positions carry no timestamps. In Y11S3 replays the position stream
+  is stored apart from the round timer and kill feed, and no per-sample frame counter has been found,
+  so samples can't be matched to moments in the round. Usernames are assigned to position entities
+  by entity order, which hasn't been verified against the game, and some entities' coordinates look
+  like direction vectors rather than map positions. Treat `movements` and `--analyze` as unverified.
+- **Room names**: `locationEvents` are empty on Y11S3.
+- **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
+  `MatchType(<id>)` until they're added.
+- **Kill credits** can still be wrong where a kill has no weapon evidence, because scoreboard rows
+  are sometimes matched to the wrong players.
+
+## Development
+
+```bash
+go test ./...          # dissect/test needs network for the two operator-list tests
+go vet ./...
+go generate ./dissect/...   # refresh operator roles from Ubisoft's site after new operators ship
+```
+
+`cmd/` holds reverse-engineering scanners (gadget hashes, drone entities, inventory packets,
+deployment timelines) and `scripts/` holds helpers for working with `--dump` output.
+
+## Credits
+
+[redraskal](https://github.com/redraskal) wrote r6-dissect. Thanks to
+[stnokott](https://github.com/stnokott) for work on it, to [draguve](https://github.com/draguve) and
+the contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for reverse
+engineering, to [ImAAhmad](https://github.com/ImAAhmad) and [iatinandrei](https://github.com/iatinandrei)
+for the Y11S3 work this fork builds on, and to [prestonwillis10](https://github.com/prestonwillis10) for
+the clock, loadout, weapon, health and robustness work ported here. MIT licensed, see `LICENSE`.
