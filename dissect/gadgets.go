@@ -78,6 +78,9 @@ func (r *Reader) finalizeGadgets(pawns map[uint32]*objectTrack) {
 			if i >= len(o.flags) || (o.flags[i] != 1 && o.flags[i] != 3) {
 				continue
 			}
+			if junkGadgetSample(p) {
+				continue
+			}
 			t, ok := r.elapsedAt(o.ticks[i])
 			if !ok {
 				continue
@@ -134,4 +137,14 @@ func (r *Reader) finalizeGadgets(pawns map[uint32]*objectTrack) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	r.Gadgets = out
+}
+
+// junkGadgetSample reports a position record that isn't a position: x exactly 0 (or a denormal)
+// with small y and z, or a unit vector. Stationary drones send these between real positions.
+func junkGadgetSample(p PlayerPosition) bool {
+	if math.Abs(float64(p.X)) < 1e-3 && math.Abs(float64(p.Y)) < 2 && math.Abs(float64(p.Z)) < 2 {
+		return true
+	}
+	n := p.X*p.X + p.Y*p.Y + p.Z*p.Z
+	return n > 0.98 && n < 1.02
 }

@@ -234,9 +234,11 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | Field | Notes |
 | --- | --- |
 | `gadgetDeployments[]` | `username`, `operator`, `gadgetType`, `time` |
-| `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time`: guesses from a player's own +10 (defender: drone) or +15 (attacker: camera). Unverified: other actions give the same scores |
+| `droneDestructions[]` | `destroyedBy`, `time`: a defender's own +10 while holding a gun and aimed within 10° of an attacker drone's last known position (Y11S3+, see below) |
+| `cameraDestructions[]` | `destroyedBy`, `time`: an attacker's own +15. Unverified: other actions may give the same score |
 | `scans[]` | Team-wide +10s: `team`, `t`, `players`, `afterTeammateDown` (see below) |
-| `reinforcements[]`, `barricades[]`, `utilityEvents[]` | When present in the replay |
+| `reinforcements[]` | `username`, `time`. Y11S3+: a defender's own +10 followed within 3 s by drawing their gun again (reinforcing puts it away) |
+| `barricades[]`, `utilityEvents[]` | When present in the replay |
 | `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
 | `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, `positions[]`, `aim[]` and `stance[]` (see below) |
 
@@ -249,6 +251,13 @@ drone. Most others come within a second of a teammate going down (`afterTeammate
 not a scan; the rest, during the action phase, are most likely drone or camera scans. `t` is on the
 same clock as `elapsedSeconds`.
 
+A defender's own +10 (not part of a team-wide one) is a reinforcement when their gun comes out
+again within 3 s, a drone kill when they held a gun and aimed within 10° (yaw and pitch) of a drone
+from 1.5 s before to 0.5 s after it, and otherwise left out: it can be one of their gadgets going
+off or taking fire while holding a gadget. Checked against moments confirmed in-game: 3
+reinforcements, 2 drone kills, a Thorn trap and a C4 hit, all classified right. The drone
+position is its last known one, so a drone moved since it was last seen can be missed.
+
 `heldItems[]` (Y11S3+): `t`, `username`, `slot` (`primary`, `secondary`, `gadget`, `ability`, `drone`)
 and `itemID` (the asset ID, as in `loadout`), each time a player takes an item in hand. At kills the
 held item is the kill weapon's slot 87% of the time; most misses are a switch in the same instant.
@@ -260,7 +269,9 @@ tactical and a full reload); `end` is missing when the reload never finished.
 `team`, `start`, `end` and a `path` of about two samples a second. `kind` is a guess: `drone` (long
 and moving), `thrown` (a short arc) or `placed` (barely moves). `owner` is the player standing within
 2 m when the object first appears, so drones launched in prep (before attackers' characters exist)
-have no owner but `team: Attack`, and anything that appears away from its user has none.
+have no owner but `team: Attack`, and anything that appears away from its user has none. Records
+that aren't positions (x exactly 0 with small y and z, or a unit vector, sent by objects sitting
+still) are left out of the path.
 
 `healthEvents[]` (Y11S3+): every health change as `t`, `username`, `kind` (`hit`, `down`, `revive`,
 `heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (ones that
@@ -488,7 +499,8 @@ killer faces the victim with a median error of 6°.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.
 - **Drone and camera kills**: there's no destruction event decoded yet (drones stay in the data
-  after they're destroyed), so `droneDestructions[]` and `cameraDestructions[]` are score guesses.
+  after they're destroyed). Drone kills are matched from score, held weapon and aim (see above);
+  camera kills are still a score guess.
 - **Kill credits** can still be wrong where a kill has no weapon evidence, because scoreboard rows
   are sometimes matched to the wrong players.
 

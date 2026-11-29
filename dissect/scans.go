@@ -88,6 +88,8 @@ func (r *Reader) classifyScoreDeltas() {
 		}
 	}
 	sort.SliceStable(r.Scans, func(a, b int) bool { return r.Scans[a].T < r.Scans[b].T })
+	// older seasons have their own reinforcement records
+	addReinforcements := len(r.Reinforcements) == 0
 	for i, d := range ds {
 		if used[i] {
 			continue
@@ -101,7 +103,15 @@ func (r *Reader) classifyScoreDeltas() {
 		case 25:
 			r.recordScoreBasedDestruction(d.username, "utility", d.time)
 		case 10:
-			if r.getPlayerTeamRole(d.username) == Defense {
+			if r.getPlayerTeamRole(d.username) != Defense {
+				break
+			}
+			switch r.defenderPlusTen(d) {
+			case "reinforcement":
+				if addReinforcements {
+					r.Reinforcements = append(r.Reinforcements, Reinforcement{Username: d.username, TimeInSeconds: d.time})
+				}
+			case "drone":
 				r.recordScoreBasedDestruction(d.username, "drone", d.time)
 			}
 		case 20:
@@ -131,3 +141,93 @@ func (r *Reader) teammateDownBefore(ti int, t float64) bool {
 	}
 	return false
 }
+
+// defenderPlusTen classifies a defender's own +10 (not part of a team-wide +10). Reinforcing puts
+// the weapon away, so a gun drawn again within 3 s marks a reinforcement. Otherwise a gun in hand
+// aimed within droneAimDeg of a drone's last known position marks a drone kill. Anything else
+// (a gadget of theirs going off, taking fire while holding a gadget, ...) is "".
+// Checked against moments confirmed in-game: 2 reinforcements, 2 drone kills, a Thorn trap going
+// off and getting shot holding a C4.
+func (r *Reader) defenderPlusTen(d scoreDelta) string {
+	if !d.hasTick {
+		return ""
+	}
+	t, ok := r.elapsedAt(d.tick)
+	if !ok {
+		return ""
+	}
+	held := WeaponSlot("")
+	for _, h := range r.HeldItems {
+		if h.Username != d.username {
+			continue
+		}
+		if h.T > t-0.5 && h.T <= t+3 && (h.Slot == "primary" || h.Slot == "secondary") {
+			return "reinforcement"
+		}
+		if h.T <= t {
+			held = h.Slot
+		}
+	}
+	if held != "primary" && held != "secondary" {
+		return ""
+	}
+	var mv *EntityPositions
+	for i := range r.Movements {
+		if r.Movements[i].Username == d.username {
+			mv = &r.Movements[i]
+		}
+	}
+	if mv == nil || len(mv.Positions) == 0 || mv.Positions[0].T == nil {
+		return ""
+	}
+	// the score lands around the shot: take the best aim from 1.5 s before to 0.5 s after
+	var aims []AimSample
+	for _, a := range mv.Aim {
+		if a.T >= t-1.5 && a.T <= t+0.5 {
+			aims = append(aims, a)
+		}
+	}
+	if len(aims) == 0 {
+		return ""
+	}
+	pos, ok := nearestSample(mv.Positions, t-0.5, 1.5)
+	if !ok {
+		return ""
+	}
+	for _, g := range r.Gadgets {
+		if g.Kind != "drone" || g.Team == string(Defense) {
+			continue
+		}
+		var last *PlayerPosition
+		for i := range g.Path {
+			q := &g.Path[i]
+			if q.T == nil || *q.T > t+0.5 {
+				break
+			}
+			last = q
+		}
+		if last == nil {
+			continue
+		}
+		dx, dy := float64(last.X-pos.X), float64(last.Y-pos.Y)
+		dz := float64(last.Z - (pos.Z + 1.5))
+		dist := math.Hypot(dx, dy)
+		if dist < 0.5 || dist > droneMaxDist {
+			continue
+		}
+		bearing := math.Atan2(dy, dx) * 180 / math.Pi
+		elev := math.Atan2(dz, dist) * 180 / math.Pi
+		for _, a := range aims {
+			yawErr := math.Mod(float64(a.Yaw)-bearing+540, 360) - 180
+			if math.Hypot(yawErr, float64(a.Pitch)-elev) <= droneAimDeg {
+				return "drone"
+			}
+		}
+	}
+	return ""
+}
+
+const (
+	droneAimDeg  = 10
+	droneMaxDist = 40
+)

@@ -312,8 +312,9 @@ func (r *Reader) Read() error {
 		r.Health = r.healthTimeline()
 		r.stampExactTimes()
 		r.HealthEvents = r.healthEvents()
-		r.classifyScoreDeltas()
 		r.finalizeItems()
+		// after finalizeItems and finalizePositions: reads held items, aim and drone paths
+		r.classifyScoreDeltas()
 		r.backfillLeadingUpdates()
 		// after revives are inserted, which carry the phase of their score update
 		r.relabelPostPlantWithoutPlant()
