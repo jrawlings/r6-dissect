@@ -442,13 +442,13 @@ replay's player lists pair each player's ID with the object ID of their characte
 samples are attributed. Players the lists miss are paired with the characters left over on their
 side (defenders' characters exist from the start of the round, attackers' from the action phase):
 directly when one player and one character are left. Otherwise a character can only go to a player
-if it ends when they do (a few seconds after the kill feed's down or kill of them, or with the round
-if they survived), characters with a camera are preferred (holograms have none), and the pairing
+if it ends when they do (a few seconds after the kill feed's down or kill of them, or within 10
+seconds of the round's end if they survived: a still player sends no positions), characters with a camera are preferred (holograms have none), and the pairing
 whose cameras best point at each player's victims in the kill feed is used when it is clearly best. The facing comes from the unit quaternion that follows the position in
 records whose flag byte is 3.
 
 Checked on 17 ranked matches (97 rounds): 98% of players matched to a character (over 33 matches
-of all modes, 23 of 1,711 player-rounds are left unmatched); for 96% of deaths
+of all modes, 21 of 1,811 player-rounds are left unmatched); for 96% of deaths
 that didn't end the round, the victim's samples stop within 9 seconds of the kill (median 3.5 s);
 killer and victim are a median 10 m apart at the kill, against 22 m for random enemy pairs; and the
 killer faces the victim with a median error of 6°.

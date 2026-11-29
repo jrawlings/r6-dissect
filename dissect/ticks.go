@@ -301,10 +301,11 @@ func (r *Reader) finalizeObjectPositions() {
 	// phase. A team with one unmatched player and one such character pairs them. Otherwise
 	// characters with a camera are preferred (holograms and other doubles have none), a
 	// character can only go to a player if it ends when they do (0-6 seconds after the kill
-	// feed's down or kill of them, or with the round if they survived), and among the possible
+	// feed's down or kill of them, or within 10 seconds of the round's end if they survived), and among the possible
 	// pairings the one whose cameras best agree with each player's kills and downs in the feed
 	// wins, if it is clearly best. When only one player in the round is unmatched and nothing
 	// fits their side, any leftover character is considered the same way.
+	const survivorSlack = 10 // seconds a survivor's character may stop before the round's last sample
 	cams := r.cameraObjects(pawns)
 	var roundEnd uint32
 	for _, o := range pawns {
@@ -327,7 +328,8 @@ func (r *Reader) finalizeObjectPositions() {
 				}
 			}
 		}
-		return !gone && int64(roundEnd)-last <= 3*ticksPerSecond
+		// a survivor standing still sends no positions, so their samples can stop a few seconds early
+		return !gone && int64(roundEnd)-last <= survivorSlack*ticksPerSecond
 	}
 	start, haveStart := r.actionStartTick()
 	unmatched := func(team int) []int {
