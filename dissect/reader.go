@@ -44,23 +44,26 @@ type Reader struct {
 	lastPlayerScores         map[int]uint32     // Y10S4+: last known score per player index (for detecting +100 plant/disable bonus)
 	pendingRevives           []scoreReviveCandidate
 	positionsByEntity        map[byte]*EntityPositions
-	positionRawAfter         map[byte][][]byte   // raw bytes after XYZ per entity for quaternion calibration
-	roomEntityToPlayer       map[byte]int        // maps room entity bytes to player indices for location tracking
-	roomEntityOrder          []byte              // tracks entity bytes in first-appearance order (first 10 = players)
-	inventory                *inventoryState     // Y8S1+: player inventories for loadouts
-	healthToSlot             map[[4]byte][4]byte // Y10S4+: maps a health component entity ID to its player slot entity ID
-	healthSamples            []healthSample      // Y10S4+: current health values of all health components, in read order
-	Header                   Header              `json:"header"`
-	MatchFeedback            []MatchUpdate       `json:"matchFeedback"`
-	Warnings                 []ReadWarning       `json:"warnings,omitempty"` // listeners that failed, see ReadWarning
-	UtilityEvents            []UtilityEvent      `json:"utilityEvents,omitempty"`
-	CameraDestructions       []CameraDestruction `json:"cameraDestructions,omitempty"`
-	DroneDestructions        []DroneDestruction  `json:"droneDestructions,omitempty"`
-	Reinforcements           []Reinforcement     `json:"reinforcements,omitempty"`
-	Barricades               []BarricadePlace    `json:"barricades,omitempty"`
-	GadgetDeployments        []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
-	Movements                []EntityPositions   `json:"movements,omitempty"`
-	LocationEvents           []LocationEvent     `json:"locationEvents,omitempty"`
+	positionRawAfter         map[byte][][]byte       // raw bytes after XYZ per entity for quaternion calibration
+	chunks                   []chunkSpan             // Y11S3+: tick-stamped chunks of the network stream, see ticks.go
+	clockSamples             []clockSample           // Y11S3+: ticks of the timer packets
+	objects                  map[uint32]*objectTrack // Y11S3+: position samples per network object
+	roomEntityToPlayer       map[byte]int            // maps room entity bytes to player indices for location tracking
+	roomEntityOrder          []byte                  // tracks entity bytes in first-appearance order (first 10 = players)
+	inventory                *inventoryState         // Y8S1+: player inventories for loadouts
+	healthToSlot             map[[4]byte][4]byte     // Y10S4+: maps a health component entity ID to its player slot entity ID
+	healthSamples            []healthSample          // Y10S4+: current health values of all health components, in read order
+	Header                   Header                  `json:"header"`
+	MatchFeedback            []MatchUpdate           `json:"matchFeedback"`
+	Warnings                 []ReadWarning           `json:"warnings,omitempty"` // listeners that failed, see ReadWarning
+	UtilityEvents            []UtilityEvent          `json:"utilityEvents,omitempty"`
+	CameraDestructions       []CameraDestruction     `json:"cameraDestructions,omitempty"`
+	DroneDestructions        []DroneDestruction      `json:"droneDestructions,omitempty"`
+	Reinforcements           []Reinforcement         `json:"reinforcements,omitempty"`
+	Barricades               []BarricadePlace        `json:"barricades,omitempty"`
+	GadgetDeployments        []GadgetDeployment      `json:"gadgetDeployments,omitempty"`
+	Movements                []EntityPositions       `json:"movements,omitempty"`
+	LocationEvents           []LocationEvent         `json:"locationEvents,omitempty"`
 	Scoreboard               Scoreboard
 }
 
@@ -83,6 +86,7 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 		lastPlayerScores:       make(map[int]uint32),
 		positionsByEntity:      make(map[byte]*EntityPositions),
 		positionRawAfter:       make(map[byte][][]byte),
+		objects:                make(map[uint32]*objectTrack),
 		roomEntityToPlayer:     make(map[byte]int),
 		healthToSlot:           make(map[[4]byte][4]byte),
 		MatchFeedback:          make([]MatchUpdate, 0),
@@ -272,6 +276,9 @@ func (r *Reader) Read() error {
 		end /= 3
 	}
 	matches := r.findQueries(r.offset, end)
+	if !r.readPartial {
+		r.indexChunks(r.chunkMarkers(matches))
+	}
 	log.Debug().Int("matches", len(matches)).Msg("calling listeners")
 	for _, entry := range matches {
 		for _, listener := range r.listeners[entry.listenerIndex] {
@@ -435,11 +442,13 @@ func (r *Reader) Float32() (float32, error) {
 }
 
 func readPosition(r *Reader) error {
+	obj, tick, tracked := r.objectForPosition(r.offset - len(positionMarker))
 	entityID, err := r.Bytes(1)
 	if err != nil {
 		return err
 	}
-	if err := r.Skip(1); err != nil {
+	flags, err := r.Bytes(1)
+	if err != nil {
 		return err
 	}
 	x, err := r.Float32()
@@ -467,6 +476,22 @@ func readPosition(r *Reader) error {
 		return nil
 	}
 	eid := entityID[0]
+	// Read raw bytes after XYZ for quaternion rotation calibration (up to 100 bytes)
+	rawAfter, rawErr := r.Bytes(100)
+	if tracked {
+		if !obj.seen {
+			obj.entity = eid
+			obj.seen = true
+		}
+		pos := PlayerPosition{X: x, Y: y, Z: z}
+		if flags[0] == 0x03 && rawErr == nil {
+			pos.Yaw = facingYaw(rawAfter)
+		}
+		obj.positions = append(obj.positions, pos)
+		obj.ticks = append(obj.ticks, tick)
+		obj.raw = append(obj.raw, rawAfter)
+		return nil
+	}
 	ep, ok := r.positionsByEntity[eid]
 	if !ok {
 		ep = &EntityPositions{EntityID: eid}
@@ -477,15 +502,32 @@ func readPosition(r *Reader) error {
 		Y: y,
 		Z: z,
 	})
-	// Read raw bytes after XYZ for quaternion rotation calibration (up to 100 bytes)
-	rawAfter, err := r.Bytes(100)
-	if err == nil {
+	if rawErr == nil {
 		r.positionRawAfter[eid] = append(r.positionRawAfter[eid], rawAfter)
 	}
 	return nil
 }
 
+// chunkMarkers returns the start offsets of the position and timer packets, which
+// locate the tick-stamped chunk streams.
+func (r *Reader) chunkMarkers(matches []match) []int {
+	var out []int
+	for _, m := range matches {
+		q := r.queries[m.listenerIndex]
+		if bytes.Equal(q, positionMarker) || bytes.Equal(q, []byte{0x1F, 0x07, 0xEF, 0xC9}) {
+			out = append(out, m.offset-len(q)+1)
+		}
+	}
+	return out
+}
+
 func (r *Reader) finalizePositions() {
+	if len(r.objects) > 0 {
+		// Y11S3+: samples are filed per network object and carry ticks
+		r.finalizeObjectPositions()
+		r.positionRawAfter = nil
+		return
+	}
 	candidates := make([]*EntityPositions, 0)
 	for _, ep := range r.positionsByEntity {
 		if len(ep.Positions) < 10 {
@@ -518,9 +560,10 @@ func (r *Reader) finalizePositions() {
 		}
 
 		// Calibrate quaternion offsets for this entity and extract yaw/pitch
-		quatOffsets := r.calibrateQuaternionOffsets(ep.EntityID)
+		raw := r.positionRawAfter[ep.EntityID]
+		quatOffsets := calibrateQuaternionOffsets(raw)
 		if len(quatOffsets) > 0 {
-			r.extractRotations(ep, quatOffsets)
+			extractRotations(ep, quatOffsets, raw)
 		}
 
 		log.Debug().
@@ -543,8 +586,7 @@ func (r *Reader) finalizePositions() {
 // a unit quaternion (4 floats with magnitude ≈ 1.0) appears consistently.
 // Returns offsets sorted by priority: view direction (high pitch variance) first,
 // then body rotation offsets. This allows per-position fallback.
-func (r *Reader) calibrateQuaternionOffsets(entityID byte) []int {
-	rawSlices := r.positionRawAfter[entityID]
+func calibrateQuaternionOffsets(rawSlices [][]byte) []int {
 	if len(rawSlices) == 0 {
 		return nil
 	}
@@ -630,8 +672,7 @@ func (r *Reader) calibrateQuaternionOffsets(entityID byte) []int {
 // extractRotations reads quaternion data from stored raw bytes and populates
 // Yaw/Pitch fields on each PlayerPosition. Tries offsets in priority order
 // (view direction first, then body rotation) and uses the first valid quaternion.
-func (r *Reader) extractRotations(ep *EntityPositions, quatOffsets []int) {
-	rawSlices := r.positionRawAfter[ep.EntityID]
+func extractRotations(ep *EntityPositions, quatOffsets []int, rawSlices [][]byte) {
 	if len(rawSlices) != len(ep.Positions) {
 		return
 	}

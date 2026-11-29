@@ -1,0 +1,376 @@
+package dissect
+
+import (
+	"bytes"
+	"encoding/binary"
+	"math"
+	"sort"
+)
+
+// Since Y11S3 the replay's network data is a series of chunks, each with a 12 byte
+// header: [u32 tick][u32 payload length][u32 0]. The tick counter is shared by every
+// stream in the file (positions, kill feed, timer), so it ties a position sample to the
+// round clock even though the position stream is stored apart from the timer packets.
+// The counter advances by about 143 per second of game time.
+
+const (
+	maxChunkTickStep = 2000       // largest tick step between two chunks of one stream
+	maxChunkLength   = 50_000_000 // larger lengths are not chunk headers
+	chunkSearchBack  = 4096       // bytes searched before a marker for its chunk chain
+	minChunkChain    = 8          // fewer chunks in a row are treated as a coincidence
+	ticksPerSecond   = 143.0      // fallback when the timer gave too few samples
+	extrapolateLimit = 15 * 143   // ticks a position may lie outside the timer samples
+	minPawnRecords   = 100        // large position records an object needs to be a player
+	pawnRecordLength = 500        // player objects send position records longer than this
+)
+
+type chunkSpan struct {
+	start, end int // payload start and end in r.b
+	tick       uint32
+}
+
+type clockSample struct {
+	tick    uint32
+	elapsed float64
+	phase   RoundPhase
+}
+
+// objectTrack collects the position samples of one network object (Y11S3+).
+type objectTrack struct {
+	id         uint32
+	entity     byte
+	positions  []PlayerPosition
+	ticks      []uint32
+	raw        [][]byte
+	largeCount int
+	firstTick  uint32
+	seen       bool
+}
+
+// walkChunks follows a chain of chunk headers from p.
+func (r *Reader) walkChunks(p int) (spans []chunkSpan, end int) {
+	var prev uint32
+	for p+12 <= len(r.b) {
+		tick := binary.LittleEndian.Uint32(r.b[p:])
+		n := binary.LittleEndian.Uint32(r.b[p+4:])
+		zero := binary.LittleEndian.Uint32(r.b[p+8:])
+		if zero != 0 || n > maxChunkLength || p+12+int(n) > len(r.b) {
+			break
+		}
+		if len(spans) > 0 && (tick < prev || tick-prev > maxChunkTickStep) {
+			break
+		}
+		spans = append(spans, chunkSpan{start: p + 12, end: p + 12 + int(n), tick: tick})
+		prev = tick
+		p += 12 + int(n)
+	}
+	return spans, p
+}
+
+// indexChunks finds the chunk chains that contain the given marker offsets.
+func (r *Reader) indexChunks(markers []int) {
+	sort.Ints(markers)
+	var spans []chunkSpan
+	for i := 0; i < len(markers); {
+		m := markers[i]
+		var best []chunkSpan
+		bestEnd := -1
+		for s := max(0, m-chunkSearchBack); s < m; s++ {
+			// a chunk header has 4 zero bytes at s+8
+			if s+12 > len(r.b) || r.b[s+8] != 0 || r.b[s+9] != 0 || r.b[s+10] != 0 || r.b[s+11] != 0 {
+				continue
+			}
+			chain, end := r.walkChunks(s)
+			if len(chain) >= minChunkChain && end > m && end > bestEnd {
+				best, bestEnd = chain, end
+			}
+		}
+		if best == nil {
+			i++
+			continue
+		}
+		spans = append(spans, best...)
+		i = sort.SearchInts(markers, bestEnd)
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+	r.chunks = spans
+}
+
+// tickAt returns the tick of the chunk that contains offset off.
+func (r *Reader) tickAt(off int) (uint32, bool) {
+	i := sort.Search(len(r.chunks), func(i int) bool { return r.chunks[i].start > off }) - 1
+	if i < 0 || off >= r.chunks[i].end {
+		return 0, false
+	}
+	return r.chunks[i].tick, true
+}
+
+// noteClockSample remembers the tick of a timer packet that moved the round clock.
+func (r *Reader) noteClockSample() {
+	if r.chunks == nil || !r.clock.started || r.clock.tick != r.time {
+		return
+	}
+	tick, ok := r.tickAt(r.offset)
+	if !ok {
+		return
+	}
+	e := r.elapsed()
+	if n := len(r.clockSamples); n > 0 {
+		last := r.clockSamples[n-1]
+		if tick <= last.tick || e < last.elapsed {
+			return
+		}
+	}
+	r.clockSamples = append(r.clockSamples, clockSample{tick: tick, elapsed: e, phase: r.clock.phase})
+}
+
+// elapsedAt converts a tick to seconds since the start of the action phase, like
+// MatchUpdate.ElapsedSeconds (negative during the preparation phase).
+func (r *Reader) elapsedAt(tick uint32) (float64, bool) {
+	s := r.clockSamples
+	if len(s) == 0 {
+		return 0, false
+	}
+	rate := ticksPerSecond
+	if first, last := s[0], s[len(s)-1]; last.elapsed-first.elapsed >= 10 {
+		rate = float64(last.tick-first.tick) / (last.elapsed - first.elapsed)
+	}
+	i := sort.Search(len(s), func(i int) bool { return s[i].tick > tick })
+	switch {
+	case i == 0:
+		d := float64(s[0].tick - tick)
+		if d > extrapolateLimit {
+			return 0, false
+		}
+		return s[0].elapsed - d/rate, true
+	case i == len(s):
+		d := float64(tick - s[i-1].tick)
+		if d > extrapolateLimit {
+			return 0, false
+		}
+		return s[i-1].elapsed + d/rate, true
+	}
+	a, b := s[i-1], s[i]
+	f := float64(tick-a.tick) / float64(b.tick-a.tick)
+	return a.elapsed + f*(b.elapsed-a.elapsed), true
+}
+
+// actionStartTick is the tick of the first action-phase timer sample.
+func (r *Reader) actionStartTick() (uint32, bool) {
+	for _, s := range r.clockSamples {
+		if s.phase != PrepPhase {
+			return s.tick, true
+		}
+	}
+	return 0, false
+}
+
+// trackObjectPosition files a position sample under its network object. It returns
+// false when the packet is not inside an indexed chunk (older replays).
+func (r *Reader) objectForPosition(markerStart int) (*objectTrack, uint32, bool) {
+	if r.chunks == nil || markerStart < 12 {
+		return nil, 0, false
+	}
+	tick, ok := r.tickAt(markerStart)
+	if !ok {
+		return nil, 0, false
+	}
+	id := binary.LittleEndian.Uint32(r.b[markerStart-12:])
+	n := binary.LittleEndian.Uint32(r.b[markerStart-4:])
+	if n < 20 || n > 100000 {
+		return nil, 0, false
+	}
+	o, ok := r.objects[id]
+	if !ok {
+		o = &objectTrack{id: id, firstTick: tick}
+		r.objects[id] = o
+	}
+	if n > pawnRecordLength {
+		o.largeCount++
+	}
+	return o, tick, true
+}
+
+var positionMarker = []byte{0x60, 0x73, 0x85, 0xFE}
+
+// pawnRefOffsets are the distances from the end of a player ID to the object ID of the
+// player's character in the replay's player lists:
+//
+//	id 01 04 obj | id 21 04 ff obj | id 39 04 slot team ff obj | id 39 14 slot team ff f32 f32 obj
+var pawnRefOffsets = []int{2, 3, 5, 13}
+
+// pawnForPlayer finds the player's character object from the player lists.
+func (r *Reader) pawnForPlayer(id uint64, pawns map[uint32]*objectTrack) (uint32, int) {
+	if id == 0 {
+		return 0, 0
+	}
+	var needle [8]byte
+	binary.LittleEndian.PutUint64(needle[:], id)
+	counts := make(map[uint32]int)
+	for i := 0; ; {
+		k := bytes.Index(r.b[i:], needle[:])
+		if k < 0 {
+			break
+		}
+		end := i + k + 8
+		for _, off := range pawnRefOffsets {
+			q := end + off
+			if q+16 > len(r.b) {
+				break
+			}
+			obj := binary.LittleEndian.Uint32(r.b[q:])
+			if _, ok := pawns[obj]; !ok {
+				continue
+			}
+			if off == 13 {
+				// 39 [flags with 0x10] slot team ff|01 f32 f32 obj
+				if r.b[end] != 0x39 || r.b[end+1]&0x10 == 0 {
+					continue
+				}
+			} else if b := r.b[q-1]; b != 0x04 && b != 0xFF {
+				continue
+			}
+			// the object ID is a u64; skip position records that only follow the ID by chance
+			if binary.LittleEndian.Uint32(r.b[q+4:]) != 0 || bytes.Equal(r.b[q+12:q+16], positionMarker) {
+				continue
+			}
+			counts[obj]++
+			break
+		}
+		i = end
+	}
+	var best uint32
+	bestN := 0
+	for obj, n := range counts {
+		if n > bestN || (n == bestN && obj < best) {
+			best, bestN = obj, n
+		}
+	}
+	return best, bestN
+}
+
+// finalizeObjectPositions turns the per-object samples into player movements with
+// round-clock timestamps (Y11S3+).
+func (r *Reader) finalizeObjectPositions() {
+	pawns := make(map[uint32]*objectTrack)
+	for id, o := range r.objects {
+		if o.largeCount >= minPawnRecords && len(o.positions) >= 10 {
+			pawns[id] = o
+		}
+	}
+	type claim struct {
+		player int
+		n      int
+	}
+	owner := make(map[uint32]claim)
+	playerPawn := make(map[int]uint32)
+	for i, p := range r.Header.Players {
+		obj, n := r.pawnForPlayer(p.ID, pawns)
+		if n == 0 {
+			continue
+		}
+		if c, taken := owner[obj]; taken {
+			if c.n >= n {
+				continue
+			}
+			delete(playerPawn, c.player)
+		}
+		owner[obj] = claim{i, n}
+		playerPawn[i] = obj
+	}
+	// a team with one unmatched player and one unmatched character: pair them.
+	// Defenders' characters exist from the start of the round, attackers' from the action phase.
+	if start, ok := r.actionStartTick(); ok {
+		for team := range r.Header.Teams {
+			defending := r.Header.Teams[team].Role == Defense
+			var players []int
+			for i, p := range r.Header.Players {
+				if _, mapped := playerPawn[i]; !mapped && p.TeamIndex == team {
+					players = append(players, i)
+				}
+			}
+			var objs []uint32
+			for id, o := range pawns {
+				if _, taken := owner[id]; taken {
+					continue
+				}
+				if (o.firstTick+ticksPerSecond*3 < start) == defending {
+					objs = append(objs, id)
+				}
+			}
+			if len(players) == 1 && len(objs) == 1 {
+				owner[objs[0]] = claim{players[0], 0}
+				playerPawn[players[0]] = objs[0]
+			}
+		}
+	}
+
+	stamp := func(o *objectTrack) {
+		for i := range o.positions {
+			if e, ok := r.elapsedAt(o.ticks[i]); ok {
+				t := math.Round(e*100) / 100
+				o.positions[i].T = &t
+			}
+		}
+	}
+	emit := func(o *objectTrack, player int) {
+		stamp(o)
+		ep := EntityPositions{EntityID: o.entity, ObjectID: o.id, Positions: o.positions}
+		if player >= 0 {
+			p := r.Header.Players[player]
+			ep.Username = p.Username
+			if p.TeamIndex >= 0 && p.TeamIndex < len(r.Header.Teams) {
+				ep.Team = string(r.Header.Teams[p.TeamIndex].Role)
+			}
+		}
+		r.Movements = append(r.Movements, ep)
+	}
+	for i := range r.Header.Players {
+		if obj, ok := playerPawn[i]; ok {
+			emit(pawns[obj], i)
+		}
+	}
+	// when a player could not be matched, keep the unmatched characters so their samples
+	// are not lost. Otherwise they are other objects (or respawns in arcade modes).
+	if len(playerPawn) == len(r.Header.Players) {
+		r.objects = nil
+		return
+	}
+	var rest []uint32
+	for id := range pawns {
+		if _, taken := owner[id]; !taken {
+			rest = append(rest, id)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i] < rest[j] })
+	for _, id := range rest {
+		emit(pawns[id], -1)
+	}
+	r.objects = nil
+}
+
+// facingYaw reads the character's rotation, a unit quaternion (x, y, z, w) that follows
+// the position in records whose flag byte is 3, and returns the direction the character
+// faces as an angle in the map's x-y plane in degrees: 0 faces +x, 90 faces +y.
+// Checked against kills: the killer faces the victim with a median error of about 6°.
+// The quaternion only turns around the vertical axis, so there is no pitch.
+func facingYaw(raw []byte) float32 {
+	if len(raw) < 20 {
+		return 0
+	}
+	f := func(i int) float64 { return float64(math.Float32frombits(binary.LittleEndian.Uint32(raw[i:]))) }
+	x, y, z, w := f(4), f(8), f(12), f(16)
+	if m := x*x + y*y + z*z + w*w; m < 0.95 || m > 1.05 {
+		return 0
+	}
+	// the model's forward axis is +y, a quarter turn from the rotation's angle
+	yaw := math.Atan2(2*(w*z+x*y), 1-2*(y*y+z*z))*180/math.Pi + 90
+	if yaw > 180 {
+		yaw -= 360
+	}
+	yaw = math.Round(yaw*10) / 10
+	if yaw == 0 {
+		yaw = 0.1 // 0 means "no rotation" in the output
+	}
+	return float32(yaw)
+}

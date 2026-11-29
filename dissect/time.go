@@ -185,6 +185,7 @@ func readTime(r *Reader) error {
 	r.updateClock(float64(time))
 	r.timeRaw = fmt.Sprintf("%d:%02d", time/60, time%60)
 	r.noteTick()
+	r.noteClockSample()
 	return nil
 }
 

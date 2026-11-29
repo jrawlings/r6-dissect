@@ -41,10 +41,14 @@ type PlayerPosition struct {
 	Z     float32 `json:"z"`
 	Yaw   float32 `json:"yaw,omitempty"`
 	Pitch float32 `json:"pitch,omitempty"`
+	// T is the round clock of the sample in seconds since the start of the action phase,
+	// like MatchUpdate.ElapsedSeconds (negative in the preparation phase). Y11S3+ only.
+	T *float64 `json:"t,omitempty"`
 }
 
 type EntityPositions struct {
 	EntityID  byte             `json:"entityId"`
+	ObjectID  uint32           `json:"objectId,omitempty"` // Y11S3+: network object of the player's character
 	Username  string           `json:"username,omitempty"`
 	Team      string           `json:"team"`
 	Positions []PlayerPosition `json:"positions"`

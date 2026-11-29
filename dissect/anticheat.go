@@ -143,6 +143,36 @@ func hasRotation(p PlayerPosition) bool {
 	return p.Yaw != 0 || p.Pitch != 0
 }
 
+// enemyPositionAt returns the enemy's sample at the time of pos. Timestamped samples
+// (Y11S3+) are matched by time and an enemy with no sample within a second (not spawned
+// yet, or dead) is skipped; otherwise samples are matched by their position in the round.
+func enemyPositionAt(enemy EntityPositions, pos PlayerPosition, proportion float64) (PlayerPosition, bool) {
+	n := len(enemy.Positions)
+	if pos.T == nil || n == 0 || enemy.Positions[0].T == nil {
+		return getEnemyPositionAt(enemy, proportion), true
+	}
+	t := *pos.T
+	i := sort.Search(n, func(i int) bool {
+		return enemy.Positions[i].T == nil || *enemy.Positions[i].T >= t
+	})
+	best, bestD := -1, maxSampleGapSeconds
+	for _, j := range []int{i - 1, i} {
+		if j < 0 || j >= n || enemy.Positions[j].T == nil {
+			continue
+		}
+		if d := math.Abs(*enemy.Positions[j].T - t); d <= bestD {
+			best, bestD = j, d
+		}
+	}
+	if best < 0 {
+		return PlayerPosition{}, false
+	}
+	return enemy.Positions[best], true
+}
+
+// maxSampleGapSeconds is how far apart two players' samples may be to be compared.
+const maxSampleGapSeconds = 1.0
+
 func getEnemyPositionAt(enemy EntityPositions, proportion float64) PlayerPosition {
 	n := len(enemy.Positions)
 	if n == 0 {
@@ -163,16 +193,11 @@ func AnalyzeRound(r *Reader) *RoundAnalysis {
 		return &RoundAnalysis{}
 	}
 
-	teamByEntity := make(map[byte]string)
-	for _, ep := range r.Movements {
-		teamByEntity[ep.EntityID] = ep.Team
-	}
-
 	analysis := &RoundAnalysis{
 		Players: make([]PlayerAnalysis, 0, len(r.Movements)),
 	}
 	for _, entity := range r.Movements {
-		pa := analyzePlayer(entity, r.Movements, teamByEntity)
+		pa := analyzePlayer(entity, r.Movements)
 		analysis.Players = append(analysis.Players, pa)
 	}
 	return analysis
@@ -248,7 +273,7 @@ func AnalyzeMatch(m *MatchReader) *MatchAnalysis {
 	return ma
 }
 
-func analyzePlayer(player EntityPositions, allEntities []EntityPositions, teamByEntity map[byte]string) PlayerAnalysis {
+func analyzePlayer(player EntityPositions, allEntities []EntityPositions) PlayerAnalysis {
 	pa := PlayerAnalysis{
 		Username: player.Username,
 		Team:     player.Team,
@@ -261,7 +286,7 @@ func analyzePlayer(player EntityPositions, allEntities []EntityPositions, teamBy
 
 	enemies := make([]EntityPositions, 0)
 	for _, ep := range allEntities {
-		if teamByEntity[ep.EntityID] != player.Team && len(ep.Positions) > 0 {
+		if ep.Team != player.Team && len(ep.Positions) > 0 {
 			enemies = append(enemies, ep)
 		}
 	}
@@ -301,7 +326,10 @@ func analyzePlayer(player EntityPositions, allEntities []EntityPositions, teamBy
 		minDist := math.MaxFloat64
 		var closestUser string
 		for _, enemy := range enemies {
-			ep := getEnemyPositionAt(enemy, proportion)
+			ep, ok := enemyPositionAt(enemy, pos, proportion)
+			if !ok {
+				continue
+			}
 			angle := angleBetweenDeg(pos, float64(ep.X), float64(ep.Y), float64(ep.Z))
 			dist := distanceBetween(pos, ep)
 			if angle < minAngle {

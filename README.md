@@ -35,7 +35,7 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
 | Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, 1vX clutches |
 | Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
-| Movement | Positions and aim angles for all 10 players *(experimental, see limitations)* |
+| Movement | Every player's position and facing through the round, **timestamped on the round clock** (Y11S3+) |
 | Anti-cheat | Optional aim analysis per player (`--analyze`) *(experimental)* |
 | Robustness | Unreadable packets become `warnings`, unreadable round files become `skippedRounds`; the rest of the match still parses |
 | Output | JSON for a round or a whole match, or an Excel workbook for a match |
@@ -155,7 +155,8 @@ real Y11S3 ranked round:
   "cameraDestructions": [ { "destroyedBy": "Tomiokaa_", "time": 20 } ],
   "droneDestructions": [ { "destroyedBy": "Kre8tive_Ninja", "time": 24 } ],
   "gadgetDeployments": [ { "username": "hydro00", "operator": "Mute", "gadgetType": "Signal Disruptor", "time": 31 } ],
-  "movements": [ { "entityId": 32, "username": "Kre8tive_Ninja", "team": "Attack", "positions": [ { "x": 0.02, "y": 0.07, "z": 0.97 } ] } ],
+  "movements": [ { "entityId": 184, "objectId": 4027904273, "username": "sebas02diez", "team": "Defense",
+                   "positions": [ { "x": -17.05, "y": 0.39, "z": 8.8, "yaw": 112.4, "t": -44.12 } ] } ],
   "warnings": [ /* only when a packet failed to parse */ ]
 }
 ```
@@ -214,7 +215,7 @@ excluded), and for the last player standing on the winning side `1vX` and `clutc
 Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`, `revives`,
 `headshots`, `headshotPercentage`, `damageTaken`.
 
-#### Utility and movement *(experimental)*
+#### Utility *(experimental)* and movement
 
 | Field | Notes |
 | --- | --- |
@@ -222,9 +223,21 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time` (inferred from score changes) |
 | `reinforcements[]`, `barricades[]`, `utilityEvents[]` | When present in the replay |
 | `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
-| `movements[]` | Per entity: `entityId`, `username`, `team`, `positions[]` of `x`, `y`, `z`, `yaw`, `pitch` |
+| `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, and `positions[]` (see below) |
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
+
+Each `positions[]` sample has:
+
+| Field | Notes |
+| --- | --- |
+| `x`, `y`, `z` | Map coordinates in metres; `z` is height (floors are about 3–4 m apart) |
+| `t` | Round clock of the sample, same scale as `elapsedSeconds`: seconds since the action phase started, negative in prep. Y11S3+ |
+| `yaw` | Direction the character faces in the x-y plane, in degrees: 0 faces +x, 90 faces +y. Y11S3+: on roughly half the samples (the game only sends rotation with some updates) |
+| `pitch` | Older replays only; Y11S3 replays don't carry it |
+
+Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
+(the body is removed); the last player killed in a round keeps their character until the replay ends.
 
 #### Warnings
 
@@ -237,7 +250,8 @@ Built for spotting cheaters, but usable as a self-check. Per player, per round a
 match: how often the crosshair is on an enemy (overall and beyond 20 m), average angle to the nearest
 enemy, crosshair passes, flick speed (`maxAngularSnap`, `avgAngularVelocity`, `p99AngularVelocity`),
 snaps that land on a target, a tracking score, approach curvature, and a list of `suspiciousEvents`
-with a severity. It is computed from `movements`, so it inherits their limitations.
+with a severity. It is computed from `movements`. On Y11S3 replays players are compared at the same
+moment (by `t`) and there is no pitch, so angles to targets are horizontal only.
 
 ### Excel
 
@@ -323,20 +337,38 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   carries it nor downed the victim.
 - **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
   mid-match without a scoreboard row.
+- **Timestamped movement (Y11S3+)**: every position sample carries `t` on the round clock, samples
+  are attributed to players through the replay's player-to-character table instead of entity order,
+  and `yaw` comes from the character's rotation. See [How movement timestamps work](#how-movement-timestamps-work).
 - Score-based revives seen during prep are ignored; a pattern registered twice no longer runs its
   parsers twice.
 
 Ported pieces are credited to prestonwillis10/r6-dissect in the code.
 
+## How movement timestamps work
+
+Since Y11S3 a replay's network data is a run of chunks, each starting with a 12 byte header:
+tick (u32), payload length (u32) and 0 (u32). The tick counter is shared by every stream in the file
+and advances about 143 times a second. The parser finds the chunk chains around the position and
+timer packets, notes the tick of every timer packet, and converts each position sample's tick to the
+round clock by interpolating between them. Each position record names its network object; the
+replay's player lists pair each player's ID with the object ID of their character, which is how
+samples are attributed. The facing comes from the unit quaternion that follows the position in
+records whose flag byte is 3.
+
+Checked on 17 ranked matches (97 rounds): 98% of players matched to a character; for 96% of deaths
+that didn't end the round, the victim's samples stop within 9 seconds of the kill (median 3.5 s);
+killer and victim are a median 10 m apart at the kill, against 22 m for random enemy pairs; and the
+killer faces the victim with a median error of 6°.
+
 ## Known limitations
 
 - **Weapon and gadget names**: loadouts and kill weapons are asset IDs. The same ID can appear for
   operators who can't share that weapon, so IDs aren't reliably mapped to gun names.
-- **Movement** *(experimental)*: positions carry no timestamps. In Y11S3 replays the position stream
-  is stored apart from the round timer and kill feed, and no per-sample frame counter has been found,
-  so samples can't be matched to moments in the round. Usernames are assigned to position entities
-  by entity order, which hasn't been verified against the game, and some entities' coordinates look
-  like direction vectors rather than map positions. Treat `movements` and `--analyze` as unverified.
+- **Movement**: timestamps, player attribution and facing are Y11S3+ only; older replays keep the
+  original untimed, order-based movement. On Y11S3 about 2% of players can't be matched to their
+  character (most often in arcade modes); their samples are listed without a `username`. There is no
+  pitch, so you can't tell where a player aimed vertically.
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.
