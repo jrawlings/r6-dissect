@@ -411,6 +411,71 @@ func (r *Reader) finalizeObjectPositions() {
 		}
 		return score
 	}
+	// hitScore says how well a character agrees with the hits a player took: +1 for each drop in
+	// their health while an enemy whose character is known aimed within 15° of it. Health is
+	// recorded per player, apart from characters, so this tells apart players who killed nobody.
+	drops := make(map[int][]uint32)
+	{
+		last := make(map[int]uint32)
+		seen := make(map[int]bool)
+		for _, hs := range r.healthSamples {
+			i := r.playerIndexByHealth(hs.health)
+			if i < 0 {
+				continue
+			}
+			if seen[i] && hs.hasTick && hs.hp < last[i] && hs.hp > 0 {
+				drops[i] = append(drops[i], hs.tick)
+			}
+			last[i], seen[i] = hs.hp, true
+		}
+	}
+	aimTrack := func(id uint32) []AimSample {
+		a, ok := aims[id]
+		if !ok {
+			if cam, has := cams[id]; has {
+				a, _ = r.cameraTracks(pawns[id], cam)
+			}
+			aims[id] = a
+		}
+		return a
+	}
+	hitScore := func(id uint32, pi int) int {
+		team := r.Header.Players[pi].TeamIndex
+		score := 0
+		for _, tk := range drops[pi] {
+			t, ok := r.elapsedAt(tk)
+			if !ok {
+				continue
+			}
+			vp, ok := trackAt(r, pawns[id], t)
+			if !ok {
+				continue
+			}
+			for ei, eobj := range playerPawn {
+				if r.Header.Players[ei].TeamIndex == team {
+					continue
+				}
+				s, ok1 := nearestAim(aimTrack(eobj), t-0.1, 0.4)
+				kp, ok2 := trackAt(r, pawns[eobj], t)
+				if !ok1 || !ok2 {
+					continue
+				}
+				dx, dy := float64(vp.X-kp.X), float64(vp.Y-kp.Y)
+				dz := float64(vp.Z-kp.Z) + 0.3 // aim at the body, from the eye
+				n := math.Sqrt(dx*dx + dy*dy + dz*dz)
+				if n < 1 || n > 60 {
+					continue
+				}
+				yaw, pitch := float64(s.Yaw)*math.Pi/180, float64(s.Pitch)*math.Pi/180
+				dot := (math.Cos(pitch)*math.Cos(yaw)*dx + math.Cos(pitch)*math.Sin(yaw)*dy + math.Sin(pitch)*dz) / n
+				if math.Acos(math.Max(-1, math.Min(1, dot)))*180/math.Pi <= 15 {
+					score++
+					break
+				}
+			}
+		}
+		return score
+	}
 	for pass := 0; pass < 2; pass++ { // a second pass can resolve players once others are paired
 		for team := range r.Header.Teams {
 			players := unmatched(team)
@@ -434,6 +499,10 @@ func (r *Reader) finalizeObjectPositions() {
 			if len(cands) == 0 && len(unmatched(-1)) == 1 {
 				cands, strict = free, true
 			}
+			// when every other team is fully paired, no leftover character can be theirs
+			if len(cands) == 0 && len(unmatched(-1)) == len(players) {
+				cands, strict = free, true
+			}
 			if len(players) == 1 && len(cands) == 1 && !strict {
 				owner[cands[0]] = claim{players[0], 0}
 				playerPawn[players[0]] = cands[0]
@@ -445,51 +514,84 @@ func (r *Reader) finalizeObjectPositions() {
 					withCam = append(withCam, id)
 				}
 			}
-			if len(withCam) > 0 {
-				cands = withCam
-			}
 			if len(players) > 4 || len(cands) > 6 {
 				continue
 			}
 			// try every way to give the players distinct characters; a pairing counts only if
-			// the character ends when the player does, and the best set must beat the rest
-			// on how well the cameras agree with the kill feed.
-			best, second, bestSet := math.MinInt32, math.MinInt32, map[int]uint32(nil)
-			var try func(k int, used map[uint32]bool, set map[int]uint32, score int)
-			try = func(k int, used map[uint32]bool, set map[int]uint32, score int) {
-				if k == len(players) {
-					if len(set) == 0 {
+			// the character ends when the player does, and the best sets must beat the rest
+			// on how well the cameras agree with the kill feed and the hits taken. Players
+			// paired the same way in every best set are kept, even if the others tie.
+			search := func(cands []uint32) map[int]uint32 {
+				best, second := math.MinInt32, math.MinInt32
+				var bestSets []map[int]uint32
+				var try func(k int, used map[uint32]bool, set map[int]uint32, score int)
+				try = func(k int, used map[uint32]bool, set map[int]uint32, score int) {
+					if k == len(players) {
+						if len(set) == 0 {
+							return
+						}
+						cp := make(map[int]uint32, len(set))
+						for p, id := range set {
+							cp[p] = id
+						}
+						switch {
+						case score > best:
+							if best > second {
+								second = best
+							}
+							best, bestSets = score, []map[int]uint32{cp}
+						case score == best:
+							bestSets = append(bestSets, cp)
+						case score > second:
+							second = score
+						}
 						return
 					}
-					if score > best {
-						second, best = best, score
-						bestSet = make(map[int]uint32, len(set))
-						for p, id := range set {
-							bestSet[p] = id
+					pi := players[k]
+					try(k+1, used, set, score) // leave this player unmatched
+					for _, id := range cands {
+						if used[id] || !endsWith(pawns[id], r.Header.Players[pi].Username) {
+							continue
 						}
-					} else if score > second {
-						second = score
+						used[id], set[pi] = true, id
+						try(k+1, used, set, score+1+aimScore(id, pi)+hitScore(id, pi))
+						delete(used, id)
+						delete(set, pi)
 					}
-					return
 				}
-				pi := players[k]
-				try(k+1, used, set, score) // leave this player unmatched
-				for _, id := range cands {
-					if used[id] || !endsWith(pawns[id], r.Header.Players[pi].Username) {
-						continue
+				try(0, map[uint32]bool{}, map[int]uint32{}, 0)
+				if len(bestSets) == 0 {
+					return nil
+				}
+				agreed := make(map[int]uint32)
+				for pi, id := range bestSets[0] {
+					same := true
+					for _, s := range bestSets[1:] {
+						if s[pi] != id {
+							same = false
+							break
+						}
 					}
-					used[id], set[pi] = true, id
-					try(k+1, used, set, score+1+aimScore(id, pi))
-					delete(used, id)
-					delete(set, pi)
+					if same {
+						agreed[pi] = id
+					}
 				}
+				if len(bestSets) == 1 && best <= second {
+					return nil
+				}
+				return agreed
 			}
-			try(0, map[uint32]bool{}, map[int]uint32{}, 0)
-			if bestSet != nil && best > second {
-				for pi, id := range bestSet {
-					owner[id] = claim{pi, 0}
-					playerPawn[pi] = id
-				}
+			// characters with a camera first (holograms and other doubles have none)
+			var got map[int]uint32
+			if len(withCam) > 0 {
+				got = search(withCam)
+			}
+			if len(got) == 0 {
+				got = search(cands)
+			}
+			for pi, id := range got {
+				owner[id] = claim{pi, 0}
+				playerPawn[pi] = id
 			}
 		}
 	}
