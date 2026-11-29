@@ -15,7 +15,8 @@ import (
 // sit just above a character's feet is that player's.
 //
 // Checked on kills: the killer's camera points at the victim within a median 4° of yaw and 3° of
-// pitch. The camera sits about 1.0-1.4 m above the feet standing (lowest when sprinting) and 0.5-0.85 m crouched; the two overlap, so stance is an estimate.
+// pitch. Stretches where the direction has flipped past straight down are dropped (see
+// dropFlippedAim). The camera sits about 1.0-1.4 m above the feet standing (lowest when sprinting) and 0.5-0.85 m crouched; the two overlap, so stance is an estimate.
 
 // AimSample is where a player looked at a moment: yaw as in PlayerPosition (degrees, 0 = +x,
 // 90 = +y) and pitch in degrees, positive up.
@@ -253,5 +254,89 @@ func (r *Reader) cameraTracks(o *objectTrack, cam uint64) ([]AimSample, []Stance
 			stances = append(stances, StanceChange{T: math.Round(t*100) / 100, Stance: s})
 		}
 	}
-	return aims, stances
+	return dropFlippedAim(aims, r.bodyYaw(o)), stances
+}
+
+// Sometimes a camera's forward vector swings down past vertical and stays there for a second or
+// more, pointing at the floor behind the player while the character still faces forward (and
+// while the player is visibly shooting). A player can't look past straight down, so these stretches
+// aren't where the player looked. They are found as runs of samples pitched below
+// flippedPitch whose direction mostly points more than 90° away from the character's facing, and
+// dropped, with the transition samples either side.
+const (
+	flippedPitch     = -50
+	flippedEdgePitch = -30 // samples this steep next to a flipped run belong to it
+)
+
+type yawAt struct {
+	t   float64
+	yaw float32
+}
+
+// bodyYaw is the character's facing over time, from position records that carry it.
+func (r *Reader) bodyYaw(o *objectTrack) []yawAt {
+	var out []yawAt
+	for i, p := range o.positions {
+		if p.Yaw == 0 || i >= len(o.ticks) {
+			continue
+		}
+		if t, ok := r.elapsedAt(o.ticks[i]); ok {
+			out = append(out, yawAt{t, p.Yaw})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].t < out[j].t })
+	return out
+}
+
+func dropFlippedAim(aims []AimSample, body []yawAt) []AimSample {
+	if len(body) == 0 {
+		return aims
+	}
+	facing := func(t float64) (float32, bool) {
+		i := sort.Search(len(body), func(i int) bool { return body[i].t > t })
+		if i == 0 || t-body[i-1].t > 2.5 {
+			return 0, false
+		}
+		return body[i-1].yaw, true
+	}
+	drop := make([]bool, len(aims))
+	for i := 0; i < len(aims); {
+		if aims[i].Pitch >= flippedPitch {
+			i++
+			continue
+		}
+		j := i
+		for j < len(aims) && aims[j].Pitch < flippedPitch {
+			j++
+		}
+		away, known := 0, 0
+		for k := i; k < j; k++ {
+			if y, ok := facing(aims[k].T); ok {
+				known++
+				if d := math.Abs(math.Mod(float64(aims[k].Yaw-y)+540, 360) - 180); d > 90 {
+					away++
+				}
+			}
+		}
+		if known > 0 && away*2 > known {
+			a, b := i, j
+			for a > 0 && aims[a-1].Pitch < flippedEdgePitch {
+				a--
+			}
+			for b < len(aims) && aims[b].Pitch < flippedEdgePitch {
+				b++
+			}
+			for k := a; k < b; k++ {
+				drop[k] = true
+			}
+		}
+		i = j
+	}
+	out := aims[:0:0]
+	for k, a := range aims {
+		if !drop[k] {
+			out = append(out, a)
+		}
+	}
+	return out
 }

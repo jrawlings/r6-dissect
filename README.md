@@ -276,7 +276,10 @@ Each `positions[]` sample has:
 
 `aim[]` (Y11S3+): `t`, `yaw` and `pitch` in degrees (pitch positive up), from the player's camera,
 kept every 0.2 s while it moves. At ranked kills the killer's camera points at the victim within a
-median 3° of yaw and 2° of pitch. `stance[]`: `t` and `stance` (`stand`, `crouch`, `prone`) at each
+median 3° of yaw and 2° of pitch. The camera's direction sometimes swings down past vertical and
+stays there, pointing at the floor behind the player while they keep facing (and shooting)
+forward; those stretches are left out of `aim[]`, so it can have gaps of a few seconds. Gaps also
+mean the camera didn't move. `stance[]`: `t` and `stance` (`stand`, `crouch`, `prone`) at each
 change, judged from the camera's height above the feet (about 1.0–1.4 m standing, 0.5–0.85 m
 crouched). The ranges overlap (the camera dips when sprinting), and nothing is sent while the
 camera is still, so treat stance as an estimate. About 1 player in 12 has no camera matched.
