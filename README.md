@@ -262,8 +262,8 @@ position is its last known one, so a drone moved since it was last seen can be m
 Built-in cameras are fixed map objects sent once when the round file opens; their record has a
 signature after the rotation (`01 00 80 00`, five varying bytes, six zero bytes, `82 42 00 00 01`)
 that picks out 6 to 10 objects a map. An attacker's own +10 is a camera kill when they held a gun
-and aimed within 3° of one, from 1.5 s before to 0.5 s after it. Checked against 2 camera kills
-confirmed in-game (aim 0.4° and 1.1° off); defenders' own +10s, as a control, are that close to a
+and aimed within 3° of one, from 1.5 s before to 0.5 s after it. Checked against 3 camera kills
+confirmed in-game (aim 0.4°, 0.6° and 1.1° off); defenders' own +10s, as a control, are that close to a
 camera 5% of the time. An attacker's own +15 is their gadget being used or set off (3 confirmed
 in-game), not a camera.
 

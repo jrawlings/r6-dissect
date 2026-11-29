@@ -189,7 +189,7 @@ func (r *Reader) defenderPlusTen(d scoreDelta) string {
 
 // attackerCameraKill returns the camera an attacker's own +10 destroyed: they held a gun and aimed
 // within cameraAimDeg of it, from 1.5 s before to 0.5 s after the score. -1 if none.
-// Checked against 2 camera kills confirmed in-game (aim 0.4° and 1.1° off).
+// Checked against 3 camera kills confirmed in-game (aim 0.4°, 0.6° and 1.1° off).
 func (r *Reader) attackerCameraKill(d scoreDelta) int {
 	if len(r.Cameras) == 0 {
 		return -1
