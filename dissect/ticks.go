@@ -298,12 +298,13 @@ func (r *Reader) finalizeObjectPositions() {
 	}
 	// Pair players the ID tables missed with the characters left over, team by team.
 	// Defenders' characters exist from the start of the round and attackers' from the action
-	// phase. A team with one unmatched player and one such character pairs them. Otherwise the
-	// candidates are narrowed to those with a camera (holograms and other doubles have none),
-	// then to those that end when the player does: 0-6 seconds after the kill feed's kill of
-	// them (the body lingers), or with the round if they survived. When only one player in the
-	// round is unmatched and no character fits their side, any leftover character that ends
-	// when they do is used.
+	// phase. A team with one unmatched player and one such character pairs them. Otherwise
+	// characters with a camera are preferred (holograms and other doubles have none), a
+	// character can only go to a player if it ends when they do (0-6 seconds after the kill
+	// feed's down or kill of them, or with the round if they survived), and among the possible
+	// pairings the one whose cameras best agree with each player's kills and downs in the feed
+	// wins, if it is clearly best. When only one player in the round is unmatched and nothing
+	// fits their side, any leftover character is considered the same way.
 	cams := r.cameraObjects(pawns)
 	var roundEnd uint32
 	for _, o := range pawns {
@@ -317,13 +318,16 @@ func (r *Reader) finalizeObjectPositions() {
 			return false
 		}
 		last := int64(o.ticks[n-1])
+		gone := false
 		for _, u := range r.MatchFeedback {
-			if u.Type == Kill && u.Target == name && u.hasTick {
-				d := last - int64(u.tick)
-				return d >= 0 && d <= 6*ticksPerSecond
+			if (u.Type == Kill || u.Type == DBNO) && u.Target == name && u.hasTick {
+				gone = true
+				if d := last - int64(u.tick); d >= 0 && d <= 6*ticksPerSecond {
+					return true
+				}
 			}
 		}
-		return int64(roundEnd)-last <= 3*ticksPerSecond
+		return !gone && int64(roundEnd)-last <= 3*ticksPerSecond
 	}
 	start, haveStart := r.actionStartTick()
 	unmatched := func(team int) []int {
@@ -334,6 +338,76 @@ func (r *Reader) finalizeObjectPositions() {
 			}
 		}
 		return out
+	}
+	// aimScore says how well a character's camera agrees with a player's kills and downs in the
+	// feed: +1 for each one where it pointed within 20° of the victim (whose character is
+	// known) just before, -1 where it pointed more than 60° away. Finishing a downed player
+	// doesn't count.
+	wasDowned := func(name string, tick uint32) bool {
+		for _, u := range r.MatchFeedback {
+			if u.Type == DBNO && u.Target == name && u.hasTick && u.tick <= tick {
+				return true
+			}
+		}
+		return false
+	}
+	aims := make(map[uint32][]AimSample)
+	aimScore := func(id uint32, pi int) int {
+		a, ok := aims[id]
+		if !ok {
+			if cam, has := cams[id]; has {
+				a, _ = r.cameraTracks(pawns[id], cam)
+			}
+			aims[id] = a
+		}
+		if len(a) == 0 {
+			return 0
+		}
+		o := pawns[id]
+		score := 0
+		for _, u := range r.MatchFeedback {
+			if (u.Type != Kill && u.Type != DBNO) || u.Username != r.Header.Players[pi].Username || !u.hasTick {
+				continue
+			}
+			if u.Type == Kill && wasDowned(u.Target, u.tick) {
+				continue // finishing a downed player: they lie at the killer's aim point's feet
+			}
+			vi := -1
+			for k, p := range r.Header.Players {
+				if p.Username == u.Target {
+					vi = k
+				}
+			}
+			vobj, ok := playerPawn[vi]
+			if vi < 0 || !ok {
+				continue
+			}
+			t, ok := r.elapsedAt(u.tick)
+			if !ok {
+				continue
+			}
+			t -= 0.3
+			s, ok1 := nearestAim(a, t, 0.6)
+			kp, ok2 := trackAt(r, o, t)
+			vp, ok3 := trackAt(r, pawns[vobj], t)
+			if !ok1 || !ok2 || !ok3 {
+				continue
+			}
+			dx, dy, dz := float64(vp.X-kp.X), float64(vp.Y-kp.Y), float64(vp.Z-kp.Z)
+			n := math.Sqrt(dx*dx + dy*dy + dz*dz)
+			if n < 1 {
+				continue
+			}
+			yaw, pitch := float64(s.Yaw)*math.Pi/180, float64(s.Pitch)*math.Pi/180
+			dot := (math.Cos(pitch)*math.Cos(yaw)*dx + math.Cos(pitch)*math.Sin(yaw)*dy + math.Sin(pitch)*dz) / n
+			switch off := math.Acos(math.Max(-1, math.Min(1, dot))) * 180 / math.Pi; {
+			case off <= 20:
+				score++
+			case off > 60:
+				score--
+			}
+		}
+		return score
 	}
 	for pass := 0; pass < 2; pass++ { // a second pass can resolve players once others are paired
 		for team := range r.Header.Teams {
@@ -352,6 +426,8 @@ func (r *Reader) finalizeObjectPositions() {
 					sided = append(sided, id)
 				}
 			}
+			sort.Slice(sided, func(i, j int) bool { return sided[i] < sided[j] })
+			sort.Slice(free, func(i, j int) bool { return free[i] < free[j] })
 			cands, strict := sided, false
 			if len(cands) == 0 && len(unmatched(-1)) == 1 {
 				cands, strict = free, true
@@ -370,16 +446,47 @@ func (r *Reader) finalizeObjectPositions() {
 			if len(withCam) > 0 {
 				cands = withCam
 			}
-			for _, pi := range players {
-				var fit []uint32
-				for _, id := range cands {
-					if _, taken := owner[id]; !taken && endsWith(pawns[id], r.Header.Players[pi].Username) {
-						fit = append(fit, id)
+			if len(players) > 4 || len(cands) > 6 {
+				continue
+			}
+			// try every way to give the players distinct characters; a pairing counts only if
+			// the character ends when the player does, and the best set must beat the rest
+			// on how well the cameras agree with the kill feed.
+			best, second, bestSet := math.MinInt32, math.MinInt32, map[int]uint32(nil)
+			var try func(k int, used map[uint32]bool, set map[int]uint32, score int)
+			try = func(k int, used map[uint32]bool, set map[int]uint32, score int) {
+				if k == len(players) {
+					if len(set) == 0 {
+						return
 					}
+					if score > best {
+						second, best = best, score
+						bestSet = make(map[int]uint32, len(set))
+						for p, id := range set {
+							bestSet[p] = id
+						}
+					} else if score > second {
+						second = score
+					}
+					return
 				}
-				if len(fit) == 1 {
-					owner[fit[0]] = claim{pi, 0}
-					playerPawn[pi] = fit[0]
+				pi := players[k]
+				try(k+1, used, set, score) // leave this player unmatched
+				for _, id := range cands {
+					if used[id] || !endsWith(pawns[id], r.Header.Players[pi].Username) {
+						continue
+					}
+					used[id], set[pi] = true, id
+					try(k+1, used, set, score+1+aimScore(id, pi))
+					delete(used, id)
+					delete(set, pi)
+				}
+			}
+			try(0, map[uint32]bool{}, map[int]uint32{}, 0)
+			if bestSet != nil && best > second {
+				for pi, id := range bestSet {
+					owner[id] = claim{pi, 0}
+					playerPawn[pi] = id
 				}
 			}
 		}
@@ -485,4 +592,41 @@ func (r *Reader) stampExactTimes() {
 			u.T = &t
 		}
 	}
+}
+
+// nearestAim is the aim sample closest to t, within tol seconds.
+func nearestAim(a []AimSample, t, tol float64) (AimSample, bool) {
+	i := sort.Search(len(a), func(i int) bool { return a[i].T >= t })
+	best, bestD := -1, tol
+	for _, k := range []int{i - 1, i} {
+		if k >= 0 && k < len(a) {
+			if d := math.Abs(a[k].T - t); d <= bestD {
+				best, bestD = k, d
+			}
+		}
+	}
+	if best < 0 {
+		return AimSample{}, false
+	}
+	return a[best], true
+}
+
+// trackAt is a character's position nearest the round time t, within a second.
+func trackAt(r *Reader, o *objectTrack, t float64) (PlayerPosition, bool) {
+	var best PlayerPosition
+	bestD := 1.0
+	found := false
+	for i, p := range o.positions {
+		if i >= len(o.ticks) {
+			break
+		}
+		e, ok := r.elapsedAt(o.ticks[i])
+		if !ok {
+			continue
+		}
+		if d := math.Abs(e - t); d <= bestD {
+			best, bestD, found = p, d, true
+		}
+	}
+	return best, found
 }
