@@ -255,6 +255,8 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   (within 15°, up to 60 m). A still player sends no position records, so their last facing holds,
   and downed players are skipped. On a sample of 63 rounds this names the feed's killer 72% of the
   time, someone else 10% and nobody 16%.
+- Damage over time: a run of four or more equal hits of 10 HP or less, 0.15-0.6 s apart (Maestro's
+  Evil Eye, gas, fire, a Gu mine), is marked `periodic: true` and gets no `by`: nobody was shooting.
 - Team damage: when no enemy fits, or a teammate is aimed at least 5° more squarely, a teammate aimed
   at the player (within 10°, up to 40 m) is named and `byTeammate` is true. A teammate whose aim runs
   on past the player to an enemy is ignored, since they were shooting at the enemy. Treat these as

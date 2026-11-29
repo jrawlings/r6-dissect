@@ -29,6 +29,10 @@ type HealthEvent struct {
 	// teammate was (team damage), or the kill feed credits a teammate. Most team downs never reach
 	// the kill feed.
 	ByTeammate bool `json:"byTeammate,omitempty"`
+	// Periodic marks a hit in a run of equal small hits at a steady rhythm: damage over time
+	// from a gadget (Maestro's Evil Eye, gas, fire, a Gu mine), not a gunshot. No shooter is
+	// inferred for these.
+	Periodic bool `json:"periodic,omitempty"`
 	// downs only: whether the kill feed has a down or kill of this player within 2 seconds.
 	// Downs that are revived are often missing from the feed.
 	InFeed bool `json:"inFeed,omitempty"`
@@ -203,13 +207,20 @@ func (r *Reader) healthEvents() []HealthEvent {
 	}
 	var out []HealthEvent
 	for _, h := range r.Health {
-		for i := 1; i < len(h.Points); i++ {
-			a, b := h.Points[i-1], h.Points[i]
+		pts := h.Points
+		// before the action phase a character that doesn't exist yet reads 0 HP: skip to its
+		// first real value, so the start of the round isn't reported as a revive
+		for len(pts) > 1 && pts[0].HP == 0 && pts[0].T < 0 {
+			pts = pts[1:]
+		}
+		periodic := periodicHits(pts)
+		for i := 1; i < len(pts); i++ {
+			a, b := pts[i-1], pts[i]
 			change := int(b.HP) - int(a.HP)
 			if change == 0 || change == -1 { // -1: boost health decaying
 				continue
 			}
-			e := HealthEvent{T: b.T, Username: h.Username, HP: b.HP, Change: change}
+			e := HealthEvent{T: b.T, Username: h.Username, HP: b.HP, Change: change, Periodic: periodic[i]}
 			switch {
 			case change < 0 && b.HP == 0:
 				e.Kind = "down"
@@ -234,7 +245,7 @@ func (r *Reader) healthEvents() []HealthEvent {
 					f, d = math.Round(f), math.Round(d*10)/10
 					e.ByFacing, e.ByDistance = &f, &d
 				}
-			case change < 0:
+			case change < 0 && !periodic[i]:
 				if by, f, d, mate, ok := shooter(h.Username, b.T); ok {
 					f, d = math.Round(f), math.Round(d*10)/10
 					e.By, e.ByFacing, e.ByDistance, e.ByTeammate = by, &f, &d, mate
@@ -248,3 +259,28 @@ func (r *Reader) healthEvents() []HealthEvent {
 }
 
 func sq(v float32) float64 { return float64(v) * float64(v) }
+
+// periodicHits marks, by index into pts, drops that belong to a run of at least four equal drops
+// of at most 10 HP, each 0.15-0.6 s after the last: damage over time rather than gunfire.
+func periodicHits(pts []HealthPoint) map[int]bool {
+	out := make(map[int]bool)
+	drop := func(i int) int { return int(pts[i-1].HP) - int(pts[i].HP) }
+	for i := 1; i < len(pts); {
+		d := drop(i)
+		if d <= 1 || d > 10 {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(pts) && drop(j) == d && pts[j].T-pts[j-1].T >= 0.15 && pts[j].T-pts[j-1].T <= 0.6 {
+			j++
+		}
+		if j-i >= 4 {
+			for k := i; k < j; k++ {
+				out[k] = true
+			}
+		}
+		i = j
+	}
+	return out
+}
