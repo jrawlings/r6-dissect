@@ -52,6 +52,9 @@ type EntityPositions struct {
 	Username  string           `json:"username,omitempty"`
 	Team      string           `json:"team"`
 	Positions []PlayerPosition `json:"positions"`
+	// Y11S3+: where the player looked, about five times a second, and their stance changes
+	Aim    []AimSample    `json:"aim,omitempty"`
+	Stance []StanceChange `json:"stance,omitempty"`
 }
 
 type LocationEvent struct {

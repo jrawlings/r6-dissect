@@ -97,6 +97,23 @@ func (r *Reader) indexChunks(markers []int) {
 	r.chunks = spans
 }
 
+// coverChunks adds the chunk chains around offsets that no indexed chunk contains yet.
+func (r *Reader) coverChunks(offsets []int) {
+	var missing []int
+	for _, o := range offsets {
+		if _, ok := r.tickAt(o); !ok {
+			missing = append(missing, o)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	old := r.chunks
+	r.indexChunks(missing)
+	r.chunks = append(r.chunks, old...)
+	sort.Slice(r.chunks, func(i, j int) bool { return r.chunks[i].start < r.chunks[j].start })
+}
+
 // tickAt returns the tick of the chunk that contains offset off.
 func (r *Reader) tickAt(off int) (uint32, bool) {
 	i := sort.Search(len(r.chunks), func(i int) bool { return r.chunks[i].start > off }) - 1
@@ -314,9 +331,13 @@ func (r *Reader) finalizeObjectPositions() {
 			}
 		}
 	}
+	cams := r.cameraObjects(pawns)
 	emit := func(o *objectTrack, player int) {
 		stamp(o)
 		ep := EntityPositions{EntityID: o.entity, ObjectID: o.id, Positions: o.positions}
+		if cam, ok := cams[o.id]; ok {
+			ep.Aim, ep.Stance = r.cameraTracks(o, cam)
+		}
 		if player >= 0 {
 			p := r.Header.Players[player]
 			ep.Username = p.Username

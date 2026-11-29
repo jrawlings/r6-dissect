@@ -33,6 +33,7 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Kill feed | Kills, deaths, downs (DBNO), revives, headshots, plant/disable start and complete, objective locates, operator swaps, BattlEye bans, disconnects |
 | Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
 | Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
+| Aim and stance | Where each player looks (yaw and pitch, about 5 times a second) and an estimate of their stance (Y11S3+) |
 | Items | Which item each player holds (primary, secondary, gadget, ability, drone) and every reload, on the round clock (Y11S3+) |
 | Utility | Drones, thrown utility and placed devices with their path, a guessed owner and kind (Y11S3+) |
 | Health | Every player's health through the round on the round clock (Y11S3+): each hit, down and heal |
@@ -227,7 +228,7 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time` (inferred from score changes) |
 | `reinforcements[]`, `barricades[]`, `utilityEvents[]` | When present in the replay |
 | `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
-| `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, and `positions[]` (see below) |
+| `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, `positions[]`, `aim[]` and `stance[]` (see below) |
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
 
@@ -264,6 +265,13 @@ Each `positions[]` sample has:
 | `t` | Round clock of the sample, same scale as `elapsedSeconds`: seconds since the action phase started, negative in prep. Y11S3+ |
 | `yaw` | Direction the character faces in the x-y plane, in degrees: 0 faces +x, 90 faces +y. Y11S3+: on roughly half the samples (the game only sends rotation with some updates) |
 | `pitch` | Older replays only; Y11S3 replays don't carry it |
+
+`aim[]` (Y11S3+): `t`, `yaw` and `pitch` in degrees (pitch positive up), from the player's camera,
+kept every 0.2 s while it moves. At ranked kills the killer's camera points at the victim within a
+median 3° of yaw and 2° of pitch. `stance[]`: `t` and `stance` (`stand`, `crouch`, `prone`) at each
+change, judged from the camera's height above the feet (about 1.0–1.4 m standing, 0.5–0.85 m
+crouched). The ranges overlap (the camera dips when sprinting), and nothing is sent while the
+camera is still, so treat stance as an estimate. About 1 player in 12 has no camera matched.
 
 Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
 (the body is removed); the last player killed in a round keeps their character until the replay ends.
@@ -366,6 +374,7 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   carries it nor downed the victim.
 - **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
   mid-match without a scoreboard row.
+- **Aim and stance (Y11S3+)**: `aim[]` and `stance[]` on each player's movement, from their camera.
 - **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
   revives the kill feed misses.
@@ -403,11 +412,9 @@ killer faces the victim with a median error of 6°.
 - **Movement**: timestamps, player attribution and facing are Y11S3+ only; older replays keep the
   original untimed, order-based movement. On Y11S3 about 2% of players can't be matched to their
   character (most often in arcade modes); their samples are listed without a `username`. There is no
-  pitch, so you can't tell where a player aimed vertically. Stance (crouch, prone) and aiming down
-  sights aren't decoded: an animation-state object is sent for each character but can't yet be
-  tied to its player.
-- **Unread data**: a large stream of per-object state records (types like `9F 00`, referring to player
-  characters) between the position and event streams isn't decoded.
+  pitch in `positions[]`; use `aim[]` for where a player looked. Aiming down sights isn't decoded.
+- **Unread data**: most of the state stream (the camera data's stream) isn't decoded. Its `9F 00`
+  records include movement sounds (footsteps that differ for walking, sprinting and crouching).
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.
