@@ -296,29 +296,91 @@ func (r *Reader) finalizeObjectPositions() {
 		owner[obj] = claim{i, n}
 		playerPawn[i] = obj
 	}
-	// a team with one unmatched player and one unmatched character: pair them.
-	// Defenders' characters exist from the start of the round, attackers' from the action phase.
-	if start, ok := r.actionStartTick(); ok {
-		for team := range r.Header.Teams {
-			defending := r.Header.Teams[team].Role == Defense
-			var players []int
-			for i, p := range r.Header.Players {
-				if _, mapped := playerPawn[i]; !mapped && p.TeamIndex == team {
-					players = append(players, i)
-				}
+	// Pair players the ID tables missed with the characters left over, team by team.
+	// Defenders' characters exist from the start of the round and attackers' from the action
+	// phase. A team with one unmatched player and one such character pairs them. Otherwise the
+	// candidates are narrowed to those with a camera (holograms and other doubles have none),
+	// then to those that end when the player does: 0-6 seconds after the kill feed's kill of
+	// them (the body lingers), or with the round if they survived. When only one player in the
+	// round is unmatched and no character fits their side, any leftover character that ends
+	// when they do is used.
+	cams := r.cameraObjects(pawns)
+	var roundEnd uint32
+	for _, o := range pawns {
+		if n := len(o.ticks); n > 0 && o.ticks[n-1] > roundEnd {
+			roundEnd = o.ticks[n-1]
+		}
+	}
+	endsWith := func(o *objectTrack, name string) bool {
+		n := len(o.ticks)
+		if n == 0 {
+			return false
+		}
+		last := int64(o.ticks[n-1])
+		for _, u := range r.MatchFeedback {
+			if u.Type == Kill && u.Target == name && u.hasTick {
+				d := last - int64(u.tick)
+				return d >= 0 && d <= 6*ticksPerSecond
 			}
-			var objs []uint32
+		}
+		return int64(roundEnd)-last <= 3*ticksPerSecond
+	}
+	start, haveStart := r.actionStartTick()
+	unmatched := func(team int) []int {
+		var out []int
+		for i, p := range r.Header.Players {
+			if _, mapped := playerPawn[i]; !mapped && (team < 0 || p.TeamIndex == team) {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	for pass := 0; pass < 2; pass++ { // a second pass can resolve players once others are paired
+		for team := range r.Header.Teams {
+			players := unmatched(team)
+			if len(players) == 0 {
+				continue
+			}
+			defending := r.Header.Teams[team].Role == Defense
+			var sided, free []uint32
 			for id, o := range pawns {
 				if _, taken := owner[id]; taken {
 					continue
 				}
-				if (o.firstTick+ticksPerSecond*3 < start) == defending {
-					objs = append(objs, id)
+				free = append(free, id)
+				if haveStart && (o.firstTick+ticksPerSecond*3 < start) == defending {
+					sided = append(sided, id)
 				}
 			}
-			if len(players) == 1 && len(objs) == 1 {
-				owner[objs[0]] = claim{players[0], 0}
-				playerPawn[players[0]] = objs[0]
+			cands, strict := sided, false
+			if len(cands) == 0 && len(unmatched(-1)) == 1 {
+				cands, strict = free, true
+			}
+			if len(players) == 1 && len(cands) == 1 && !strict {
+				owner[cands[0]] = claim{players[0], 0}
+				playerPawn[players[0]] = cands[0]
+				continue
+			}
+			var withCam []uint32
+			for _, id := range cands {
+				if _, ok := cams[id]; ok {
+					withCam = append(withCam, id)
+				}
+			}
+			if len(withCam) > 0 {
+				cands = withCam
+			}
+			for _, pi := range players {
+				var fit []uint32
+				for _, id := range cands {
+					if _, taken := owner[id]; !taken && endsWith(pawns[id], r.Header.Players[pi].Username) {
+						fit = append(fit, id)
+					}
+				}
+				if len(fit) == 1 {
+					owner[fit[0]] = claim{pi, 0}
+					playerPawn[pi] = fit[0]
+				}
 			}
 		}
 	}
@@ -331,7 +393,6 @@ func (r *Reader) finalizeObjectPositions() {
 			}
 		}
 	}
-	cams := r.cameraObjects(pawns)
 	emit := func(o *objectTrack, player int) {
 		stamp(o)
 		ep := EntityPositions{EntityID: o.entity, ObjectID: o.id, Positions: o.positions}
