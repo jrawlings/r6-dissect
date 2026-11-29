@@ -229,6 +229,13 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
 
+`healthEvents[]` (Y11S3+): every health change as `t`, `username`, `kind` (`hit`, `down`, `revive`,
+`heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (usually ones
+that were revived). Hits and downs carry `by`, `byFacing` and `byDistance`: the enemy aimed at the
+player at that moment (within 15°, up to 60 m). That is an inference from positions and facing, not
+a value in the replay; checked against the kill feed it names the right killer 81% of the time,
+someone else about 8% and nobody about 11%.
+
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Points start at
 the end of prep, so a defender's spawn health isn't listed. About 1 in 15 players has no points and
@@ -344,6 +351,8 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   carries it nor downed the victim.
 - **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
   mid-match without a scoreboard row.
+- **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
+  revives the kill feed misses.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
   the hundredth of a second from the packet's tick (`elapsedSeconds` only has whole seconds), and
   `health[]` lists every player's health changes on the same clock.
