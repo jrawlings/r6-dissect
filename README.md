@@ -33,6 +33,8 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Kill feed | Kills, deaths, downs (DBNO), revives, headshots, plant/disable start and complete, objective locates, operator swaps, BattlEye bans, disconnects |
 | Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
 | Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
+| Items | Which item each player holds (primary, secondary, gadget, ability, drone) and every reload, on the round clock (Y11S3+) |
+| Utility | Drones, thrown utility and placed devices with their path, a guessed owner and kind (Y11S3+) |
 | Health | Every player's health through the round on the round clock (Y11S3+): each hit, down and heal |
 | Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, 1vX clutches |
 | Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
@@ -229,6 +231,19 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
 
+`heldItems[]` (Y11S3+): `t`, `username`, `slot` (`primary`, `secondary`, `gadget`, `ability`, `drone`)
+and `itemID` (the asset ID, as in `loadout`), each time a player takes an item in hand. At kills the
+held item is the kill weapon's slot 87% of the time; most misses are a switch in the same instant.
+
+`reloads[]` (Y11S3+): `start`, `end`, `username`, `slot`. Reloads take a fixed time per weapon (a
+tactical and a full reload); `end` is missing when the reload never finished.
+
+`gadgets[]` (Y11S3+): non-player objects that moved with a position: `objectId`, `kind`, `owner`,
+`team`, `start`, `end` and a `path` of about two samples a second. `kind` is a guess: `drone` (long
+and moving), `thrown` (a short arc) or `placed` (barely moves). `owner` is the player standing within
+2 m when the object first appears, so drones launched in prep (before attackers' characters exist)
+have no owner but `team: Attack`, and anything that appears away from its user has none.
+
 `healthEvents[]` (Y11S3+): every health change as `t`, `username`, `kind` (`hit`, `down`, `revive`,
 `heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (usually ones
 that were revived). Hits and downs carry `by`, `byFacing` and `byDistance`: the enemy aimed at the
@@ -351,6 +366,7 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   carries it nor downed the victim.
 - **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
   mid-match without a scoreboard row.
+- **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
   revives the kill feed misses.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
@@ -387,7 +403,11 @@ killer faces the victim with a median error of 6°.
 - **Movement**: timestamps, player attribution and facing are Y11S3+ only; older replays keep the
   original untimed, order-based movement. On Y11S3 about 2% of players can't be matched to their
   character (most often in arcade modes); their samples are listed without a `username`. There is no
-  pitch, so you can't tell where a player aimed vertically.
+  pitch, so you can't tell where a player aimed vertically. Stance (crouch, prone) and aiming down
+  sights aren't decoded: an animation-state object is sent for each character but can't yet be
+  tied to its player.
+- **Unread data**: a large stream of per-object state records (types like `9F 00`, referring to player
+  characters) between the position and event streams isn't decoded.
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.

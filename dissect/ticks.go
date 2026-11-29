@@ -45,6 +45,7 @@ type objectTrack struct {
 	largeCount int
 	firstTick  uint32
 	seen       bool
+	flags      []byte // flag byte of each sample: 1 or 3 carry a real position
 }
 
 // walkChunks follows a chain of chunk headers from p.
@@ -332,6 +333,7 @@ func (r *Reader) finalizeObjectPositions() {
 	}
 	// when a player could not be matched, keep the unmatched characters so their samples
 	// are not lost. Otherwise they are other objects (or respawns in arcade modes).
+	r.finalizeGadgets(pawns)
 	if len(playerPawn) == len(r.Header.Players) {
 		r.objects = nil
 		return

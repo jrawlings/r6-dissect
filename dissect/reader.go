@@ -47,6 +47,7 @@ type Reader struct {
 	positionRawAfter         map[byte][][]byte       // raw bytes after XYZ per entity for quaternion calibration
 	chunks                   []chunkSpan             // Y11S3+: tick-stamped chunks of the network stream, see ticks.go
 	clockSamples             []clockSample           // Y11S3+: ticks of the timer packets
+	itemEvents               []itemEvent             // Y11S3+: held and reload flags of items, see items.go
 	objects                  map[uint32]*objectTrack // Y11S3+: position samples per network object
 	roomEntityToPlayer       map[byte]int            // maps room entity bytes to player indices for location tracking
 	roomEntityOrder          []byte                  // tracks entity bytes in first-appearance order (first 10 = players)
@@ -65,6 +66,9 @@ type Reader struct {
 	Movements                []EntityPositions       `json:"movements,omitempty"`
 	Health                   []PlayerHealth          `json:"health,omitempty"`
 	HealthEvents             []HealthEvent           `json:"healthEvents,omitempty"`
+	HeldItems                []HeldItem              `json:"heldItems,omitempty"`
+	Gadgets                  []Gadget                `json:"gadgets,omitempty"`
+	Reloads                  []Reload                `json:"reloads,omitempty"`
 	LocationEvents           []LocationEvent         `json:"locationEvents,omitempty"`
 	Scoreboard               Scoreboard
 }
@@ -130,6 +134,7 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 		r.Listen(healthValueIndicator, readHealthValue)
 	}
 	r.listenLoadouts()
+	r.listenItems()
 	return r, err
 }
 
@@ -305,6 +310,7 @@ func (r *Reader) Read() error {
 		r.Health = r.healthTimeline()
 		r.stampExactTimes()
 		r.HealthEvents = r.healthEvents()
+		r.finalizeItems()
 		r.backfillLeadingUpdates()
 		// after revives are inserted, which carry the phase of their score update
 		r.relabelPostPlantWithoutPlant()
@@ -495,6 +501,7 @@ func readPosition(r *Reader) error {
 		}
 		obj.positions = append(obj.positions, pos)
 		obj.ticks = append(obj.ticks, tick)
+		obj.flags = append(obj.flags, flags[0])
 		obj.raw = append(obj.raw, rawAfter)
 		return nil
 	}
