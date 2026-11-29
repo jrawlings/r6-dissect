@@ -358,6 +358,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 		UtilityEvents      []UtilityEvent      `json:"utilityEvents,omitempty"`
 		CameraDestructions []CameraDestruction `json:"cameraDestructions,omitempty"`
 		DroneDestructions  []DroneDestruction  `json:"droneDestructions,omitempty"`
+		Scans              []Scan              `json:"scans,omitempty"`
 		Reinforcements     []Reinforcement     `json:"reinforcements,omitempty"`
 		Barricades         []BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
@@ -389,6 +390,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 			UtilityEvents:      r.UtilityEvents,
 			CameraDestructions: r.CameraDestructions,
 			DroneDestructions:  r.DroneDestructions,
+			Scans:              r.Scans,
 			Reinforcements:     r.Reinforcements,
 			Barricades:         r.Barricades,
 			GadgetDeployments:  r.GadgetDeployments,
@@ -420,6 +422,7 @@ func (m *MatchReader) Data() any {
 		UtilityEvents      []UtilityEvent      `json:"utilityEvents,omitempty"`
 		CameraDestructions []CameraDestruction `json:"cameraDestructions,omitempty"`
 		DroneDestructions  []DroneDestruction  `json:"droneDestructions,omitempty"`
+		Scans              []Scan              `json:"scans,omitempty"`
 		Reinforcements     []Reinforcement     `json:"reinforcements,omitempty"`
 		Barricades         []BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
@@ -450,6 +453,7 @@ func (m *MatchReader) Data() any {
 			UtilityEvents:      r.UtilityEvents,
 			CameraDestructions: r.CameraDestructions,
 			DroneDestructions:  r.DroneDestructions,
+			Scans:              r.Scans,
 			Reinforcements:     r.Reinforcements,
 			Barricades:         r.Barricades,
 			GadgetDeployments:  r.GadgetDeployments,

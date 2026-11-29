@@ -60,6 +60,8 @@ type Reader struct {
 	UtilityEvents            []UtilityEvent          `json:"utilityEvents,omitempty"`
 	CameraDestructions       []CameraDestruction     `json:"cameraDestructions,omitempty"`
 	DroneDestructions        []DroneDestruction      `json:"droneDestructions,omitempty"`
+	Scans                    []Scan                  `json:"scans,omitempty"`
+	scoreDeltas              []scoreDelta            // small score gains, classified after the round
 	Reinforcements           []Reinforcement         `json:"reinforcements,omitempty"`
 	Barricades               []BarricadePlace        `json:"barricades,omitempty"`
 	GadgetDeployments        []GadgetDeployment      `json:"gadgetDeployments,omitempty"`
@@ -310,6 +312,7 @@ func (r *Reader) Read() error {
 		r.Health = r.healthTimeline()
 		r.stampExactTimes()
 		r.HealthEvents = r.healthEvents()
+		r.classifyScoreDeltas()
 		r.finalizeItems()
 		r.backfillLeadingUpdates()
 		// after revives are inserted, which carry the phase of their score update

@@ -165,6 +165,8 @@ real Y11S3 ranked round:
   ],
   "cameraDestructions": [ { "destroyedBy": "Tomiokaa_", "time": 20 } ],
   "droneDestructions": [ { "destroyedBy": "Kre8tive_Ninja", "time": 24 } ],
+  "scans": [ { "team": "Attack", "t": -2.52, "players": 5 },
+             { "team": "Defense", "t": 8.61, "players": 5, "afterTeammateDown": true } ],
   "gadgetDeployments": [ { "username": "hydro00", "operator": "Mute", "gadgetType": "Signal Disruptor", "time": 31 } ],
   "movements": [ { "entityId": 184, "objectId": 4027904273, "username": "sebas02diez", "team": "Defense",
                    "positions": [ { "x": -17.05, "y": 0.39, "z": 8.8, "yaw": 112.4, "t": -44.12 } ] } ],
@@ -232,12 +234,20 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | Field | Notes |
 | --- | --- |
 | `gadgetDeployments[]` | `username`, `operator`, `gadgetType`, `time` |
-| `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time` (inferred from score changes) |
+| `droneDestructions[]`, `cameraDestructions[]` | `destroyedBy`, `time`: guesses from a player's own +10 (defender: drone) or +15 (attacker: camera). Unverified: other actions give the same scores |
+| `scans[]` | Team-wide +10s: `team`, `t`, `players`, `afterTeammateDown` (see below) |
 | `reinforcements[]`, `barricades[]`, `utilityEvents[]` | When present in the replay |
 | `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
 | `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, `positions[]`, `aim[]` and `stance[]` (see below) |
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
+
+`scans[]`: the game gives a whole team +10 score at once, the dead included. Four or more teammates
+getting +10 within a second is one entry; these are never counted as drone or camera kills (before,
+each was counted as one drone kill per defender). On attack in prep it's an enemy scanned by a
+drone. Most others come within a second of a teammate going down (`afterTeammateDown`), which is
+not a scan; the rest, during the action phase, are most likely drone or camera scans. `t` is on the
+same clock as `elapsedSeconds`.
 
 `heldItems[]` (Y11S3+): `t`, `username`, `slot` (`primary`, `secondary`, `gadget`, `ability`, `drone`)
 and `itemID` (the asset ID, as in `loadout`), each time a player takes an item in hand. At kills the
@@ -477,6 +487,8 @@ killer faces the victim with a median error of 6°.
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.
+- **Drone and camera kills**: there's no destruction event decoded yet (drones stay in the data
+  after they're destroyed), so `droneDestructions[]` and `cameraDestructions[]` are score guesses.
 - **Kill credits** can still be wrong where a kill has no weapon evidence, because scoreboard rows
   are sometimes matched to the wrong players.
 

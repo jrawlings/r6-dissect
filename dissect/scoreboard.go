@@ -244,17 +244,8 @@ func readScoreboardScore(r *Reader) error {
 		prevScore := r.lastPlayerScores[idx]
 		if prevScore > 0 && score > prevScore {
 			delta := score - prevScore
-			if delta == 15 {
-				r.recordScoreBasedDestruction(username, "camera", r.time)
-			} else if delta == 25 {
-				r.recordScoreBasedDestruction(username, "utility", r.time)
-			} else if delta == 10 {
-				role := r.getPlayerTeamRole(username)
-				if role == Defense {
-					r.recordScoreBasedDestruction(username, "drone", r.time)
-				}
-			} else if delta == 20 {
-				r.recordScoreBasedDestruction(username, "gadget_deploy", r.time)
+			if delta == 10 || delta == 15 || delta == 20 || delta == 25 {
+				r.noteScoreDelta(idx, username, delta)
 			} else if delta == 50 {
 				r.pendingRevives = append(r.pendingRevives, r.newScoreReviveCandidate(username))
 			}
@@ -315,17 +306,8 @@ func readScoreboardScoreY10S4(r *Reader, score uint32) error {
 		prevScore := r.lastPlayerScores[idx]
 		if prevScore > 0 && score > prevScore {
 			delta := score - prevScore
-			if delta == 15 {
-				r.recordScoreBasedDestruction(username, "camera", r.time)
-			} else if delta == 25 {
-				r.recordScoreBasedDestruction(username, "utility", r.time)
-			} else if delta == 10 {
-				role := r.getPlayerTeamRole(username)
-				if role == Defense {
-					r.recordScoreBasedDestruction(username, "drone", r.time)
-				}
-			} else if delta == 20 {
-				r.recordScoreBasedDestruction(username, "gadget_deploy", r.time)
+			if delta == 10 || delta == 15 || delta == 20 || delta == 25 {
+				r.noteScoreDelta(idx, username, delta)
 			} else if delta == 50 {
 				r.pendingRevives = append(r.pendingRevives, r.newScoreReviveCandidate(username))
 			}
