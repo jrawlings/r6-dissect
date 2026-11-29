@@ -8,10 +8,14 @@ import (
 // HealthEvent is one change in a player's health (Y11S3+), read from the health timeline.
 //
 // Kind is "hit" (health dropped), "down" (dropped to 0), "revive" (rose from 0) or "heal" (rose
-// otherwise, including armor and boosts). For hits and downs, By is the enemy who was aimed at the
-// player at that moment (within 15°, at most 60 m away), the most likely shooter. It is inferred
-// from positions and facing, not read from the replay: checked against the kill feed it names the
-// killer for 82% of killing hits, names someone else for 7% and no one for 11%.
+// otherwise, including armor and boosts). For a down the kill feed records, By is the player the
+// feed credits. For other hits and downs, By is inferred from positions and facing: the enemy
+// aimed at the player at that moment (within 15°, at most 60 m away). A teammate aimed at the
+// player (within 10°, at most 40 m) is named instead, with ByTeammate set, when no enemy fits or
+// the teammate is aimed at least 5° more squarely, unless their aim runs on past the player to an
+// enemy: friendly fire, which the kill feed doesn't record. Downed players are never named. On a
+// sample of 63 rounds the inference names the feed's killer 72% of the time, someone else 10%
+// (1.3% a teammate) and no one 16%.
 type HealthEvent struct {
 	T          float64  `json:"t"`
 	Username   string   `json:"username"`
@@ -21,6 +25,9 @@ type HealthEvent struct {
 	By         string   `json:"by,omitempty"`
 	ByFacing   *float64 `json:"byFacing,omitempty"`   // degrees between By's facing and the player
 	ByDistance *float64 `json:"byDistance,omitempty"` // metres
+	// ByTeammate is set when By is on the player's own team: no enemy was aimed at the player, but a
+	// teammate was (team damage). Team downs never reach the kill feed.
+	ByTeammate bool `json:"byTeammate,omitempty"`
 	// downs only: whether the kill feed has a down or kill of this player within 2 seconds.
 	// Downs that are revived are often missing from the feed.
 	InFeed bool `json:"inFeed,omitempty"`
@@ -29,8 +36,14 @@ type HealthEvent struct {
 const (
 	shooterMaxFacing   = 15.0
 	shooterMaxDistance = 60.0
+	teamMaxFacing      = 10.0 // stricter for teammates: they are often near the player and facing the same way
+	teamMaxDistance    = 40.0
+	teamLineOfFire     = 20.0 // degrees: an enemy this close to a teammate's aim, beyond the victim, explains it
+	teamMargin         = 5.0  // a teammate is named over an enemy only when aimed this many degrees closer
 	positionTolerance  = 1.0
 	yawTolerance       = 0.5
+	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
+	facingHold         = 2.5  // seconds a still player's last facing is trusted
 )
 
 type timedTrack struct {
@@ -38,6 +51,18 @@ type timedTrack struct {
 	pos    []PlayerPosition // samples with T
 	yaw    []PlayerPosition // samples with T and Yaw
 	diedAt float64
+}
+
+// facingAt is the player's facing just before t. Position records are only sent when the
+// character moves or turns, so the last facing holds until the next record: a player standing
+// still and shooting sends nothing. The damage lands a moment after the shot, so a record at t
+// itself may already show the shooter turning away.
+func facingAt(s []PlayerPosition, t float64) (PlayerPosition, bool) {
+	i := sort.Search(len(s), func(i int) bool { return *s[i].T > t-facingLead })
+	if i == 0 || t-*s[i-1].T > facingHold {
+		return nearestSample(s, t, yawTolerance)
+	}
+	return s[i-1], true
 }
 
 func nearestSample(s []PlayerPosition, t, tol float64) (PlayerPosition, bool) {
@@ -91,47 +116,89 @@ func (r *Reader) healthEvents() []HealthEvent {
 			tr.diedAt = *u.T
 		}
 	}
-	shooter := func(victim string, t float64) (string, float64, float64, bool) {
-		v, ok := tracks[victim]
-		if !ok {
-			return "", 0, 0, false
-		}
-		vp, ok := nearestSample(v.pos, t, positionTolerance)
-		if !ok {
-			return "", 0, 0, false
-		}
-		best, bestF, bestD := "", shooterMaxFacing, 0.0
-		for name, tr := range tracks {
-			if tr.team == v.team || tr.diedAt < t-0.2 {
-				continue
-			}
-			kp, ok := nearestSample(tr.pos, t, positionTolerance)
-			if !ok {
-				continue
-			}
-			ky, ok := nearestSample(tr.yaw, t, yawTolerance)
-			if !ok {
-				continue
-			}
-			d := math.Sqrt(sq(kp.X-vp.X) + sq(kp.Y-vp.Y) + sq(kp.Z-vp.Z))
-			if d < 0.5 || d > shooterMaxDistance {
-				continue
-			}
-			bearing := math.Atan2(float64(vp.Y-ky.Y), float64(vp.X-ky.X)) * 180 / math.Pi
-			f := math.Abs(math.Mod(float64(ky.Yaw)-bearing+540, 360) - 180)
-			if f <= bestF {
-				best, bestF, bestD = name, f, d
-			}
-		}
-		return best, bestF, bestD, best != ""
+	downAt := make(map[string][]HealthPoint)
+	for _, h := range r.Health {
+		downAt[h.Username] = h.Points
 	}
-	inFeed := func(victim string, t float64) bool {
-		for _, u := range r.MatchFeedback {
-			if (u.Type == Kill || u.Type == DBNO) && u.Target == victim && u.T != nil && math.Abs(*u.T-t) <= 2 {
+	// down reports whether a player was on 0 HP (downed or dead) at t: they can't shoot.
+	down := func(name string, t float64) bool {
+		ps := downAt[name]
+		i := sort.Search(len(ps), func(i int) bool { return ps[i].T > t-facingLead })
+		return i > 0 && ps[i-1].HP == 0
+	}
+	// aimAt measures how squarely a player faced the victim at t, and how far away they were.
+	aimAt := func(n, victim string, t float64) (facing, dist float64, ok bool) {
+		v, tr := tracks[victim], tracks[n]
+		if v == nil || tr == nil {
+			return 0, 0, false
+		}
+		vp, ok1 := nearestSample(v.pos, t, positionTolerance)
+		kp, ok2 := nearestSample(tr.pos, t, positionTolerance)
+		ky, ok3 := facingAt(tr.yaw, t)
+		if !ok1 || !ok2 || !ok3 {
+			return 0, 0, false
+		}
+		d := math.Sqrt(sq(kp.X-vp.X) + sq(kp.Y-vp.Y) + sq(kp.Z-vp.Z))
+		bearing := math.Atan2(float64(vp.Y-ky.Y), float64(vp.X-ky.X)) * 180 / math.Pi
+		return math.Abs(math.Mod(float64(ky.Yaw)-bearing+540, 360) - 180), d, true
+	}
+	// pastVictim reports whether a teammate's aim runs on past the victim (at distance d) to a
+	// living enemy: they were shooting at that enemy, not at the victim.
+	pastVictim := func(mate string, team int, d, t float64) bool {
+		for n, tr := range tracks {
+			if tr.team == team || tr.diedAt < t-0.2 || down(n, t) {
+				continue
+			}
+			if f, de, ok := aimAt(mate, n, t); ok && de > d && f <= teamLineOfFire {
 				return true
 			}
 		}
 		return false
+	}
+	// shooter returns the enemy aimed at the victim, or a teammate (team damage) when no enemy
+	// fits or the teammate is aimed clearly closer.
+	shooter := func(victim string, t float64) (name string, facing, dist float64, teammate, ok bool) {
+		v, ok := tracks[victim]
+		if !ok {
+			return "", 0, 0, false, false
+		}
+		type cand struct {
+			name string
+			f, d float64
+		}
+		enemy, mate := cand{f: shooterMaxFacing}, cand{f: teamMaxFacing}
+		for n, tr := range tracks {
+			if n == victim || tr.diedAt < t-0.2 || down(n, t) {
+				continue
+			}
+			f, d, ok := aimAt(n, victim, t)
+			if !ok || d < 0.5 || d > shooterMaxDistance {
+				continue
+			}
+			if tr.team != v.team {
+				if f <= enemy.f {
+					enemy = cand{n, f, d}
+				}
+			} else if d <= teamMaxDistance && f <= mate.f && !pastVictim(n, v.team, d, t) {
+				mate = cand{n, f, d}
+			}
+		}
+		if mate.name != "" && (enemy.name == "" || mate.f+teamMargin < enemy.f) {
+			return mate.name, mate.f, mate.d, true, true
+		}
+		if enemy.name != "" {
+			return enemy.name, enemy.f, enemy.d, false, true
+		}
+		return "", 0, 0, false, false
+	}
+	// feedKiller is who the kill feed credits with downing or killing the victim around t.
+	feedKiller := func(victim string, t float64) (string, bool) {
+		for _, u := range r.MatchFeedback {
+			if (u.Type == Kill || u.Type == DBNO) && u.Target == victim && u.T != nil && math.Abs(*u.T-t) <= 2 {
+				return u.Username, true
+			}
+		}
+		return "", false
 	}
 	var out []HealthEvent
 	for _, h := range r.Health {
@@ -145,7 +212,6 @@ func (r *Reader) healthEvents() []HealthEvent {
 			switch {
 			case change < 0 && b.HP == 0:
 				e.Kind = "down"
-				e.InFeed = inFeed(h.Username, b.T)
 			case change < 0:
 				e.Kind = "hit"
 			case a.HP == 0:
@@ -153,10 +219,24 @@ func (r *Reader) healthEvents() []HealthEvent {
 			default:
 				e.Kind = "heal"
 			}
-			if change < 0 {
-				if by, f, d, ok := shooter(h.Username, b.T); ok {
+			killer, inFeed := "", false
+			if e.Kind == "down" {
+				killer, inFeed = feedKiller(h.Username, b.T)
+				e.InFeed = inFeed
+			}
+			switch {
+			case inFeed && killer != "":
+				// the feed names who downed the player: use it rather than infer
+				e.By = killer
+				e.ByTeammate = team[killer] == team[h.Username]
+				if f, d, ok := aimAt(killer, h.Username, b.T); ok {
 					f, d = math.Round(f), math.Round(d*10)/10
-					e.By, e.ByFacing, e.ByDistance = by, &f, &d
+					e.ByFacing, e.ByDistance = &f, &d
+				}
+			case change < 0:
+				if by, f, d, mate, ok := shooter(h.Username, b.T); ok {
+					f, d = math.Round(f), math.Round(d*10)/10
+					e.By, e.ByFacing, e.ByDistance, e.ByTeammate = by, &f, &d, mate
 				}
 			}
 			out = append(out, e)

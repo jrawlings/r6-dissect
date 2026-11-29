@@ -246,11 +246,19 @@ and moving), `thrown` (a short arc) or `placed` (barely moves). `owner` is the p
 have no owner but `team: Attack`, and anything that appears away from its user has none.
 
 `healthEvents[]` (Y11S3+): every health change as `t`, `username`, `kind` (`hit`, `down`, `revive`,
-`heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (usually ones
-that were revived). Hits and downs carry `by`, `byFacing` and `byDistance`: the enemy aimed at the
-player at that moment (within 15°, up to 60 m). That is an inference from positions and facing, not
-a value in the replay; checked against the kill feed it names the right killer 81% of the time,
-someone else about 8% and nobody about 11%.
+`heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (ones that
+were revived, and team kills). Hits and downs carry `by`, `byFacing` and `byDistance`:
+
+- For a down the kill feed records, `by` is the player the feed credits.
+- Otherwise `by` is inferred from positions and facing: the enemy aimed at the player at that moment
+  (within 15°, up to 60 m). A still player sends no position records, so their last facing holds,
+  and downed players are skipped. On a sample of 63 rounds this names the feed's killer 72% of the
+  time, someone else 10% and nobody 16%.
+- Team damage: when no enemy fits, or a teammate is aimed at least 5° more squarely, a teammate aimed
+  at the player (within 10°, up to 40 m) is named and `byTeammate` is true. A teammate whose aim runs
+  on past the player to an enemy is ignored, since they were shooting at the enemy. Treat these as
+  likely, not certain: on downs where the feed names an enemy, about 1 in 80 was wrongly put on a
+  teammate.
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Points start at
@@ -377,7 +385,7 @@ reconciliation, clutches and the aim analysis to redraskal's original):
 - **Aim and stance (Y11S3+)**: `aim[]` and `stance[]` on each player's movement, from their camera.
 - **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
-  revives the kill feed misses.
+  revives the kill feed misses, and team damage (`byTeammate`), which the feed never shows.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
   the hundredth of a second from the packet's tick (`elapsedSeconds` only has whole seconds), and
   `health[]` lists every player's health changes on the same clock.
