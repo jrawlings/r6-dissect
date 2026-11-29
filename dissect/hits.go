@@ -13,7 +13,7 @@ import (
 // aimed at the player at that moment (within 15°, at most 60 m away). A teammate aimed at the
 // player (within 10°, at most 40 m) is named instead, with ByTeammate set, when no enemy fits or
 // the teammate is aimed at least 5° more squarely, unless their aim runs on past the player to an
-// enemy: friendly fire, which the kill feed doesn't record. Downed players are never named. On a
+// enemy: friendly fire, which the kill feed mostly doesn't record. Downed players are never named. On a
 // sample of 63 rounds the inference names the feed's killer 72% of the time, someone else 10%
 // (1.3% a teammate) and no one 16%.
 type HealthEvent struct {
@@ -26,7 +26,8 @@ type HealthEvent struct {
 	ByFacing   *float64 `json:"byFacing,omitempty"`   // degrees between By's facing and the player
 	ByDistance *float64 `json:"byDistance,omitempty"` // metres
 	// ByTeammate is set when By is on the player's own team: no enemy was aimed at the player, but a
-	// teammate was (team damage). Team downs never reach the kill feed.
+	// teammate was (team damage), or the kill feed credits a teammate. Most team downs never reach
+	// the kill feed.
 	ByTeammate bool `json:"byTeammate,omitempty"`
 	// downs only: whether the kill feed has a down or kill of this player within 2 seconds.
 	// Downs that are revived are often missing from the feed.

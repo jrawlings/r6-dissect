@@ -247,7 +247,7 @@ have no owner but `team: Attack`, and anything that appears away from its user h
 
 `healthEvents[]` (Y11S3+): every health change as `t`, `username`, `kind` (`hit`, `down`, `revive`,
 `heal`), `hp`, `change`. Downs carry `inFeed`, false for the downs the kill feed misses (ones that
-were revived, and team kills). Hits and downs carry `by`, `byFacing` and `byDistance`:
+were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `byDistance`:
 
 - For a down the kill feed records, `by` is the player the feed credits.
 - Otherwise `by` is inferred from positions and facing: the enemy aimed at the player at that moment
@@ -385,7 +385,7 @@ reconciliation, clutches and the aim analysis to redraskal's original):
 - **Aim and stance (Y11S3+)**: `aim[]` and `stance[]` on each player's movement, from their camera.
 - **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
-  revives the kill feed misses, and team damage (`byTeammate`), which the feed never shows.
+  revives the kill feed misses, and team damage (`byTeammate`), which the feed mostly doesn't show.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
   the hundredth of a second from the packet's tick (`elapsedSeconds` only has whole seconds), and
   `health[]` lists every player's health changes on the same clock.
