@@ -416,7 +416,7 @@ feed or with the round if they survived. The facing comes from the unit quaterni
 records whose flag byte is 3.
 
 Checked on 17 ranked matches (97 rounds): 98% of players matched to a character (over 33 matches
-of all modes, 35 of 1,711 player-rounds are left unmatched); for 96% of deaths
+of all modes, 16 of 1,711 player-rounds are left unmatched); for 96% of deaths
 that didn't end the round, the victim's samples stop within 9 seconds of the kill (median 3.5 s);
 killer and victim are a median 10 m apart at the kill, against 22 m for random enemy pairs; and the
 killer faces the victim with a median error of 6°.
