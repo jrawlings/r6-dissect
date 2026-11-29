@@ -362,6 +362,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 		Barricades         []BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []EntityPositions   `json:"movements,omitempty"`
+		Health             []PlayerHealth      `json:"health,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
 		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
@@ -387,6 +388,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 			Barricades:         r.Barricades,
 			GadgetDeployments:  r.GadgetDeployments,
 			Movements:          r.Movements,
+			Health:             r.Health,
 			LocationEvents:     r.LocationEvents,
 			Warnings:           r.Warnings,
 		})
@@ -412,6 +414,7 @@ func (m *MatchReader) Data() any {
 		Barricades         []BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []EntityPositions   `json:"movements,omitempty"`
+		Health             []PlayerHealth      `json:"health,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
 		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
@@ -436,6 +439,7 @@ func (m *MatchReader) Data() any {
 			Barricades:         r.Barricades,
 			GadgetDeployments:  r.GadgetDeployments,
 			Movements:          r.Movements,
+			Health:             r.Health,
 			LocationEvents:     r.LocationEvents,
 			Warnings:           r.Warnings,
 		})

@@ -374,3 +374,31 @@ func facingYaw(raw []byte) float32 {
 	}
 	return float32(yaw)
 }
+
+// tickNew notes the chunk tick of match updates appended since index n by the packet at off.
+func (r *Reader) tickNew(n, off int) {
+	if r.chunks == nil {
+		return
+	}
+	tick, ok := r.tickAt(off)
+	if !ok {
+		return
+	}
+	for i := n; i < len(r.MatchFeedback); i++ {
+		r.MatchFeedback[i].tick, r.MatchFeedback[i].hasTick = tick, true
+	}
+}
+
+// stampExactTimes sets T on match updates read from a tick-stamped packet.
+func (r *Reader) stampExactTimes() {
+	for i := range r.MatchFeedback {
+		u := &r.MatchFeedback[i]
+		if !u.hasTick {
+			continue
+		}
+		if t, ok := r.elapsedAt(u.tick); ok {
+			t = math.Round(t*100) / 100
+			u.T = &t
+		}
+	}
+}

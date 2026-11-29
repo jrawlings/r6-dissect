@@ -33,6 +33,7 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Kill feed | Kills, deaths, downs (DBNO), revives, headshots, plant/disable start and complete, objective locates, operator swaps, BattlEye bans, disconnects |
 | Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
 | Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
+| Health | Every player's health through the round on the round clock (Y11S3+): each hit, down and heal |
 | Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, 1vX clutches |
 | Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
 | Movement | Every player's position and facing through the round, **timestamped on the round clock** (Y11S3+) |
@@ -199,6 +200,7 @@ Event types: `Kill`, `Death`, `DBNO`, `Revive`, `DefuserPlantStart`, `DefuserPla
 | `time`, `timeInSeconds` | The in-game timer as shown. It restarts each phase, so don't compare it across phases |
 | `phase` | `Prep`, `Action` or `PostPlant` |
 | `elapsedSeconds` | Seconds since the action phase started; negative in prep; keeps counting after a plant. Use this to order or compare events |
+| `t` | `elapsedSeconds` to the hundredth of a second, from the packet's tick (Y11S3+). Use it for trade windows and refrags |
 | `headshot` | Kills only |
 | `weaponID`, `weaponSlot` | Kills (and downs): the finishing item's asset ID, and the slot (`primary`, `secondary`, `gadget`, `ability`) it held in the killer's loadout. No slot means the item wasn't in that loadout, e.g. a deployed gadget |
 | `dbnoBy`, `finishedBy`, `bleedOut` | Who downed the target, who finished them, and whether they bled out |
@@ -226,6 +228,11 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, and `positions[]` (see below) |
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
+
+`health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
+per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Points start at
+the end of prep, so a defender's spawn health isn't listed. About 1 in 15 players has no points and
+some downs show no 0.
 
 Each `positions[]` sample has:
 
@@ -337,6 +344,9 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   carries it nor downed the victim.
 - **Crash fixes**: a kill or death of a player missing from the player list, and a player who joined
   mid-match without a scoreboard row.
+- **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
+  the hundredth of a second from the packet's tick (`elapsedSeconds` only has whole seconds), and
+  `health[]` lists every player's health changes on the same clock.
 - **Timestamped movement (Y11S3+)**: every position sample carries `t` on the round clock, samples
   are attributed to players through the replay's player-to-character table instead of entity order,
   and `yaw` comes from the character's rotation. See [How movement timestamps work](#how-movement-timestamps-work).

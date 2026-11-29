@@ -63,6 +63,7 @@ type Reader struct {
 	Barricades               []BarricadePlace        `json:"barricades,omitempty"`
 	GadgetDeployments        []GadgetDeployment      `json:"gadgetDeployments,omitempty"`
 	Movements                []EntityPositions       `json:"movements,omitempty"`
+	Health                   []PlayerHealth          `json:"health,omitempty"`
 	LocationEvents           []LocationEvent         `json:"locationEvents,omitempty"`
 	Scoreboard               Scoreboard
 }
@@ -288,6 +289,7 @@ func (r *Reader) Read() error {
 				r.listenerFailed(entry.listenerIndex, listener, entry.offset, err)
 			}
 			r.stampNew(n)
+			r.tickNew(n, entry.offset)
 		}
 	}
 	if !r.readPartial {
@@ -299,6 +301,8 @@ func (r *Reader) Read() error {
 		r.detectRevivesFromScore()
 		r.detectBleedouts()
 		r.finalizePositions()
+		r.Health = r.healthTimeline()
+		r.stampExactTimes()
 		r.backfillLeadingUpdates()
 		// after revives are inserted, which carry the phase of their score update
 		r.relabelPostPlantWithoutPlant()

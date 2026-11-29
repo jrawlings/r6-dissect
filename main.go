@@ -185,6 +185,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		Barricades         []dissect.BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []dissect.GadgetDeployment  `json:"gadgetDeployments,omitempty"`
 		Movements          []dissect.EntityPositions   `json:"movements,omitempty"`
+		Health             []dissect.PlayerHealth      `json:"health,omitempty"`
 		LocationEvents     []dissect.LocationEvent     `json:"locationEvents,omitempty"`
 		Warnings           []dissect.ReadWarning       `json:"warnings,omitempty"`
 		Analysis           *dissect.RoundAnalysis      `json:"analysis,omitempty"`
@@ -203,6 +204,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		Barricades:         r.Barricades,
 		GadgetDeployments:  r.GadgetDeployments,
 		Movements:          r.Movements,
+		Health:             r.Health,
 		LocationEvents:     r.LocationEvents,
 		Warnings:           r.Warnings,
 	}

@@ -58,6 +58,11 @@ type MatchUpdate struct {
 	// Kill: the killer the kill packet names, kept when roundEnd credits the kill to another
 	// player from the scoreboard
 	feedKiller string
+	// T is ElapsedSeconds to the hundredth of a second, from the tick of the packet (Y11S3+).
+	// ElapsedSeconds comes from the whole-second timer.
+	T       *float64 `json:"t,omitempty"`
+	tick    uint32
+	hasTick bool
 }
 
 func (r *Reader) isValidScoreboardCorrection(correctedKiller string, target string) bool {

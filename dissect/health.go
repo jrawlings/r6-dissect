@@ -3,6 +3,7 @@ package dissect
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 )
 
 // Y10S4+ player health component, for damage taken.
@@ -41,6 +42,8 @@ type healthSample struct {
 	started bool // the round clock was running
 	phase   RoundPhase
 	elapsed float64
+	tick    uint32 // Y11S3+: tick of the chunk the value was read from
+	hasTick bool
 }
 
 func isZero(b []byte) bool {
@@ -151,6 +154,7 @@ func readHealthValue(r *Reader) error {
 		s.phase = r.clock.phase
 		s.elapsed = r.elapsed()
 	}
+	s.tick, s.hasTick = r.tickAt(start)
 	r.healthSamples = append(r.healthSamples, s)
 	return nil
 }
@@ -211,6 +215,54 @@ func (r *Reader) damageTaken() map[int]int {
 		p := r.Header.Players[i]
 		attacker := p.TeamIndex >= 0 && p.TeamIndex < len(r.Header.Teams) && r.Header.Teams[p.TeamIndex].Role == Attack
 		out[i] = damageTakenFromSeries(s, attacker, died[p.Username])
+	}
+	return out
+}
+
+// HealthPoint is a player's health at a moment of the round.
+type HealthPoint struct {
+	T  float64 `json:"t"` // same scale as MatchUpdate.ElapsedSeconds
+	HP uint32  `json:"hp"`
+}
+
+// PlayerHealth is a player's health through the round (Y11S3+): one point per change.
+type PlayerHealth struct {
+	Username string        `json:"username"`
+	Points   []HealthPoint `json:"points"`
+}
+
+// healthTimeline puts every player's health changes on the round clock. Values from before the
+// action phase are kept only from the end of prep (the round file opens with the previous
+// round's values).
+func (r *Reader) healthTimeline() []PlayerHealth {
+	if len(r.clockSamples) == 0 {
+		return nil
+	}
+	series := make(map[int][]HealthPoint)
+	for _, s := range r.healthSamples {
+		if !s.hasTick {
+			continue
+		}
+		i := r.playerIndexByHealth(s.health)
+		if i < 0 {
+			continue
+		}
+		t, ok := r.elapsedAt(s.tick)
+		if !ok {
+			continue
+		}
+		t = math.Round(t*100) / 100
+		pts := series[i]
+		if n := len(pts); n > 0 && pts[n-1].HP == s.hp {
+			continue
+		}
+		series[i] = append(pts, HealthPoint{T: t, HP: s.hp})
+	}
+	var out []PlayerHealth
+	for i, p := range r.Header.Players {
+		if pts := series[i]; len(pts) > 0 {
+			out = append(out, PlayerHealth{Username: p.Username, Points: pts})
+		}
 	}
 	return out
 }
