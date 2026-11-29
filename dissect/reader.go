@@ -61,6 +61,7 @@ type Reader struct {
 	CameraDestructions       []CameraDestruction     `json:"cameraDestructions,omitempty"`
 	DroneDestructions        []DroneDestruction      `json:"droneDestructions,omitempty"`
 	Scans                    []Scan                  `json:"scans,omitempty"`
+	Cameras                  []Camera                `json:"cameras,omitempty"`
 	scoreDeltas              []scoreDelta            // small score gains, classified after the round
 	Reinforcements           []Reinforcement         `json:"reinforcements,omitempty"`
 	Barricades               []BarricadePlace        `json:"barricades,omitempty"`

@@ -235,7 +235,8 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | --- | --- |
 | `gadgetDeployments[]` | `username`, `operator`, `gadgetType`, `time` |
 | `droneDestructions[]` | `destroyedBy`, `time`: a defender's own +10 while holding a gun and aimed within 10° of an attacker drone's last known position (Y11S3+, see below) |
-| `cameraDestructions[]` | `destroyedBy`, `time`: an attacker's own +15. Unverified: other actions may give the same score |
+| `cameraDestructions[]` | `destroyedBy`, `time`, `objectId` (the camera in `cameras[]`): an attacker's own +10 while holding a gun and aimed within 3° of a built-in camera (Y11S3+, see below) |
+| `cameras[]` | The map's built-in cameras (Y11S3+): `objectId`, `x`, `y`, `z`. IDs are stable from match to match on a map |
 | `scans[]` | Team-wide +10s: `team`, `t`, `players`, `afterTeammateDown` (see below) |
 | `reinforcements[]` | `username`, `time`. Y11S3+: a defender's own +10 followed within 3 s by drawing their gun again (reinforcing puts it away) |
 | `barricades[]`, `utilityEvents[]` | When present in the replay |
@@ -257,6 +258,14 @@ from 1.5 s before to 0.5 s after it, and otherwise left out: it can be one of th
 off or taking fire while holding a gadget. Checked against moments confirmed in-game: 3
 reinforcements, 2 drone kills, a Thorn trap and a C4 hit, all classified right. The drone
 position is its last known one, so a drone moved since it was last seen can be missed.
+
+Built-in cameras are fixed map objects sent once when the round file opens; their record has a
+signature after the rotation (`01 00 80 00`, five varying bytes, six zero bytes, `82 42 00 00 01`)
+that picks out 6 to 10 objects a map. An attacker's own +10 is a camera kill when they held a gun
+and aimed within 3° of one, from 1.5 s before to 0.5 s after it. Checked against 2 camera kills
+confirmed in-game (aim 0.4° and 1.1° off); defenders' own +10s, as a control, are that close to a
+camera 5% of the time. An attacker's own +15 is their gadget being used or set off (3 confirmed
+in-game), not a camera.
 
 `heldItems[]` (Y11S3+): `t`, `username`, `slot` (`primary`, `secondary`, `gadget`, `ability`, `drone`)
 and `itemID` (the asset ID, as in `loadout`), each time a player takes an item in hand. At kills the
@@ -499,8 +508,9 @@ killer faces the victim with a median error of 6°.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added.
 - **Drone and camera kills**: there's no destruction event decoded yet (drones stay in the data
-  after they're destroyed). Drone kills are matched from score, held weapon and aim (see above);
-  camera kills are still a score guess.
+  after they're destroyed). Drone and camera kills are matched from score, held weapon and aim
+  (see above), so a kill with no aim samples is missed. Cameras added by operators (Valkyrie,
+  Maestro, Mozzie's pests) aren't in `cameras[]`.
 - **Kill credits** can still be wrong where a kill has no weapon evidence, because scoreboard rows
   are sometimes matched to the wrong players.
 

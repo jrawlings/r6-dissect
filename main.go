@@ -182,6 +182,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		CameraDestructions []dissect.CameraDestruction `json:"cameraDestructions,omitempty"`
 		DroneDestructions  []dissect.DroneDestruction  `json:"droneDestructions,omitempty"`
 		Scans              []dissect.Scan              `json:"scans,omitempty"`
+		Cameras            []dissect.Camera            `json:"cameras,omitempty"`
 		Reinforcements     []dissect.Reinforcement     `json:"reinforcements,omitempty"`
 		Barricades         []dissect.BarricadePlace    `json:"barricades,omitempty"`
 		GadgetDeployments  []dissect.GadgetDeployment  `json:"gadgetDeployments,omitempty"`
@@ -206,6 +207,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		CameraDestructions: r.CameraDestructions,
 		DroneDestructions:  r.DroneDestructions,
 		Scans:              r.Scans,
+		Cameras:            r.Cameras,
 		Reinforcements:     r.Reinforcements,
 		Barricades:         r.Barricades,
 		GadgetDeployments:  r.GadgetDeployments,

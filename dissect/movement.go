@@ -11,6 +11,7 @@ type UtilityEvent struct {
 type CameraDestruction struct {
 	DestroyedBy   string  `json:"destroyedBy"`
 	TimeInSeconds float64 `json:"time"`
+	ObjectID      uint32  `json:"objectId,omitempty"` // the camera in cameras[] (Y11S3+)
 }
 
 type DroneDestruction struct {

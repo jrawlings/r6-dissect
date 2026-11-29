@@ -96,13 +96,17 @@ func (r *Reader) classifyScoreDeltas() {
 		}
 		switch d.delta {
 		case 15:
-			// defenders get +15 for other things; only attackers destroy cameras
-			if r.getPlayerTeamRole(d.username) == Attack {
-				r.recordScoreBasedDestruction(d.username, "camera", d.time)
-			}
+			// +15 is a player's own gadget being used or set off (checked in-game), not a camera
 		case 25:
 			r.recordScoreBasedDestruction(d.username, "utility", d.time)
 		case 10:
+			if r.getPlayerTeamRole(d.username) == Attack {
+				if k := r.attackerCameraKill(d); k >= 0 {
+					r.CameraDestructions = append(r.CameraDestructions, CameraDestruction{
+						DestroyedBy: d.username, TimeInSeconds: d.time, ObjectID: r.Cameras[k].ObjectID})
+				}
+				break
+			}
 			if r.getPlayerTeamRole(d.username) != Defense {
 				break
 			}
@@ -149,51 +153,18 @@ func (r *Reader) teammateDownBefore(ti int, t float64) bool {
 // Checked against moments confirmed in-game: 2 reinforcements, 2 drone kills, a Thorn trap going
 // off and getting shot holding a C4.
 func (r *Reader) defenderPlusTen(d scoreDelta) string {
-	if !d.hasTick {
-		return ""
-	}
-	t, ok := r.elapsedAt(d.tick)
+	t, ok := r.scoreDeltaTime(d)
 	if !ok {
 		return ""
 	}
-	held := WeaponSlot("")
-	for _, h := range r.HeldItems {
-		if h.Username != d.username {
-			continue
-		}
-		if h.T > t-0.5 && h.T <= t+3 && (h.Slot == "primary" || h.Slot == "secondary") {
-			return "reinforcement"
-		}
-		if h.T <= t {
-			held = h.Slot
-		}
+	held, redrawn := r.heldAround(d.username, t)
+	if redrawn {
+		return "reinforcement"
 	}
 	if held != "primary" && held != "secondary" {
 		return ""
 	}
-	var mv *EntityPositions
-	for i := range r.Movements {
-		if r.Movements[i].Username == d.username {
-			mv = &r.Movements[i]
-		}
-	}
-	if mv == nil || len(mv.Positions) == 0 || mv.Positions[0].T == nil {
-		return ""
-	}
-	// the score lands around the shot: take the best aim from 1.5 s before to 0.5 s after
-	var aims []AimSample
-	for _, a := range mv.Aim {
-		if a.T >= t-1.5 && a.T <= t+0.5 {
-			aims = append(aims, a)
-		}
-	}
-	if len(aims) == 0 {
-		return ""
-	}
-	pos, ok := nearestSample(mv.Positions, t-0.5, 1.5)
-	if !ok {
-		return ""
-	}
+	var drones []PlayerPosition
 	for _, g := range r.Gadgets {
 		if g.Kind != "drone" || g.Team == string(Defense) {
 			continue
@@ -206,28 +177,109 @@ func (r *Reader) defenderPlusTen(d scoreDelta) string {
 			}
 			last = q
 		}
-		if last == nil {
+		if last != nil {
+			drones = append(drones, *last)
+		}
+	}
+	if r.aimedAt(d.username, t, drones, droneAimDeg, droneMaxDist) >= 0 {
+		return "drone"
+	}
+	return ""
+}
+
+// attackerCameraKill returns the camera an attacker's own +10 destroyed: they held a gun and aimed
+// within cameraAimDeg of it, from 1.5 s before to 0.5 s after the score. -1 if none.
+// Checked against 2 camera kills confirmed in-game (aim 0.4° and 1.1° off).
+func (r *Reader) attackerCameraKill(d scoreDelta) int {
+	if len(r.Cameras) == 0 {
+		return -1
+	}
+	t, ok := r.scoreDeltaTime(d)
+	if !ok {
+		return -1
+	}
+	if held, _ := r.heldAround(d.username, t); held != "primary" && held != "secondary" {
+		return -1
+	}
+	pts := make([]PlayerPosition, len(r.Cameras))
+	for i, c := range r.Cameras {
+		pts[i] = PlayerPosition{X: c.X, Y: c.Y, Z: c.Z}
+	}
+	return r.aimedAt(d.username, t, pts, cameraAimDeg, cameraMaxDist)
+}
+
+func (r *Reader) scoreDeltaTime(d scoreDelta) (float64, bool) {
+	if !d.hasTick {
+		return 0, false
+	}
+	return r.elapsedAt(d.tick)
+}
+
+// heldAround returns the slot a player held at t, and whether they drew a gun again from 0.5 s
+// before to 3 s after t.
+func (r *Reader) heldAround(username string, t float64) (held WeaponSlot, redrawn bool) {
+	for _, h := range r.HeldItems {
+		if h.Username != username {
 			continue
 		}
-		dx, dy := float64(last.X-pos.X), float64(last.Y-pos.Y)
-		dz := float64(last.Z - (pos.Z + 1.5))
+		if h.T > t-0.5 && h.T <= t+3 && (h.Slot == "primary" || h.Slot == "secondary") {
+			redrawn = true
+		}
+		if h.T <= t {
+			held = h.Slot
+		}
+	}
+	return held, redrawn
+}
+
+// aimedAt returns the index of the first target the player aimed within maxDeg of (yaw and pitch,
+// from eye height 1.5 m) from 1.5 s before to 0.5 s after t, ignoring targets beyond maxDist
+// metres. The score lands around the shot, so the window spans both sides. -1 if none.
+func (r *Reader) aimedAt(username string, t float64, targets []PlayerPosition, maxDeg, maxDist float64) int {
+	var mv *EntityPositions
+	for i := range r.Movements {
+		if r.Movements[i].Username == username {
+			mv = &r.Movements[i]
+		}
+	}
+	if mv == nil || len(mv.Positions) == 0 || mv.Positions[0].T == nil {
+		return -1
+	}
+	var aims []AimSample
+	for _, a := range mv.Aim {
+		if a.T >= t-1.5 && a.T <= t+0.5 {
+			aims = append(aims, a)
+		}
+	}
+	if len(aims) == 0 {
+		return -1
+	}
+	pos, ok := nearestSample(mv.Positions, t-0.5, 1.5)
+	if !ok {
+		return -1
+	}
+	for k, q := range targets {
+		dx, dy := float64(q.X-pos.X), float64(q.Y-pos.Y)
+		dz := float64(q.Z - (pos.Z + 1.5))
 		dist := math.Hypot(dx, dy)
-		if dist < 0.5 || dist > droneMaxDist {
+		if dist < 0.5 || dist > maxDist {
 			continue
 		}
 		bearing := math.Atan2(dy, dx) * 180 / math.Pi
 		elev := math.Atan2(dz, dist) * 180 / math.Pi
 		for _, a := range aims {
 			yawErr := math.Mod(float64(a.Yaw)-bearing+540, 360) - 180
-			if math.Hypot(yawErr, float64(a.Pitch)-elev) <= droneAimDeg {
-				return "drone"
+			if math.Hypot(yawErr, float64(a.Pitch)-elev) <= maxDeg {
+				return k
 			}
 		}
 	}
-	return ""
+	return -1
 }
 
 const (
-	droneAimDeg  = 10
-	droneMaxDist = 40
+	droneAimDeg   = 10
+	droneMaxDist  = 40
+	cameraAimDeg  = 3
+	cameraMaxDist = 40
 )
