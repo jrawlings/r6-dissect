@@ -1,0 +1,135 @@
+{
+ "source": "Ubisoft map blueprints, https://www.ubisoft.com/en-us/game/rainbow-six/siege/game-info/maps (images not included; download the zip and use the file named for each floor)",
+ "fittedFrom": "jrawlings/r6-dissect Y11S3 exports: defender positions per floor matched to each floor's building outline",
+ "maps": [
+  {
+   "name": "Border",
+   "mapNames": [
+    "BorderY10"
+   ],
+   "mapIds": [
+    407987100456
+   ],
+   "zip": "https://ubistatic-a.ubisoft.com/0106/gamesites/rainbow6/blueprints/r6-maps-border-blueprints.zip",
+   "imageSize": [
+    1600,
+    900
+   ],
+   "worldToImage": [
+    [
+     17.19755,
+     -0.0,
+     -774.6451
+    ],
+    [
+     -0.0,
+     -17.19755,
+     -927.98155
+    ]
+   ],
+   "floors": [
+    {
+     "name": "1F",
+     "zMin": -2.4,
+     "zMax": 2.0,
+     "image": "r6-maps-border-blueprint-1.jpg"
+    },
+    {
+     "name": "2F",
+     "zMin": 2.0,
+     "zMax": 6.4,
+     "image": "r6-maps-border-blueprint-2.jpg"
+    }
+   ],
+   "fitScore": 0.766
+  },
+  {
+   "name": "Chalet",
+   "mapNames": [
+    "ChaletY10"
+   ],
+   "mapIds": [
+    407558616688
+   ],
+   "zip": "https://ubistatic-a.ubisoft.com/0106/gamesites/rainbow6/blueprints/r6-maps-chalet-blueprints.zip",
+   "imageSize": [
+    1600,
+    900
+   ],
+   "worldToImage": [
+    [
+     17.41115,
+     -0.0,
+     815.96676
+    ],
+    [
+     -0.0,
+     -17.41115,
+     382.95147
+    ]
+   ],
+   "floors": [
+    {
+     "name": "B",
+     "zMin": -5.73,
+     "zMax": -1.68,
+     "image": "r6-maps-chalet-blueprint-1.jpg"
+    },
+    {
+     "name": "1F",
+     "zMin": -1.68,
+     "zMax": 2.37,
+     "image": "r6-maps-chalet-blueprint-2.jpg"
+    },
+    {
+     "name": "2F",
+     "zMin": 2.37,
+     "zMax": 6.43,
+     "image": "r6-maps-chalet-blueprint-3.jpg"
+    }
+   ],
+   "fitScore": 0.634
+  },
+  {
+   "name": "Coastline",
+   "mapNames": [
+    "CoastlineY11"
+   ],
+   "mapIds": [
+    436375283234
+   ],
+   "zip": "https://ubistatic-a.ubisoft.com/0106/gamesites/rainbow6/blueprints/r6-maps-coastline-blueprints.zip",
+   "imageSize": [
+    1600,
+    900
+   ],
+   "worldToImage": [
+    [
+     -0.0,
+     13.43533,
+     138.301
+    ],
+    [
+     13.43533,
+     0.0,
+     -122.81935
+    ]
+   ],
+   "floors": [
+    {
+     "name": "1F",
+     "zMin": 1.28,
+     "zMax": 4.69,
+     "image": "r6-maps-coastline-blueprint-1.jpg"
+    },
+    {
+     "name": "2F",
+     "zMin": 4.69,
+     "zMax": 8.11,
+     "image": "r6-maps-coastline-blueprint-2.jpg"
+    }
+   ],
+   "fitScore": 0.459
+  }
+ ]
+}

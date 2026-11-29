@@ -19,6 +19,7 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 - [CLI usage](#cli-usage)
 - [Output reference](#output-reference)
 - [Using it as a Go library](#using-it-as-a-go-library)
+- [Map blueprints](#map-blueprints)
 - [What this fork adds](#what-this-fork-adds)
 - [Known limitations](#known-limitations)
 - [Development](#development)
@@ -368,11 +369,41 @@ func main() {
 `exports/` builds the parser as a C shared library exposing `dissect_read`, for use from other
 languages. `examples/` shows calling the CLI from Bun and Python by piping a round file into it.
 
+## Map blueprints
+
+Ubisoft publishes a top-down blueprint image of every floor of every map
+([maps page](https://www.ubisoft.com/en-us/game/rainbow-six/siege/game-info/maps), "download
+blueprints"). The `blueprints` package places replay positions on them. The images aren't included;
+`blueprints/blueprints.json` records for each calibrated map:
+
+- `zip`: Ubisoft's download, and `floors[].image`: which file in it shows each floor
+- `floors[].zMin` / `zMax`: the height range of each floor in replay coordinates
+- `worldToImage`: the transform from replay `x`, `y` to pixels in those images
+  (`px = a*x + b*y + c`, `py = d*x + e*y + f`), and `imageSize`, the image size it applies to
+- `mapNames` / `mapIds`: how replays name the map
+
+```go
+import "github.com/redraskal/r6-dissect/blueprints"
+
+if m, ok := blueprints.ForMap("ChaletY10", 0); ok {
+	floor, px, py, ok := m.Locate(-7.0, -16.5, 0.0) // 1F, between the bar and the billiards room
+	_ = floor.Image                                  // "r6-maps-chalet-blueprint-2.jpg"
+}
+```
+
+Calibrated so far: Border, Chalet and Coastline. Each transform was fitted to Y11S3 replays by
+matching defenders' positions on each floor to that floor's building outline in the image, then
+checked by placing every bomb site in its rooms. Floors run from the lowest image up; the last
+image in each zip is the roof and has no floor entry. Other maps need more calibration: where
+defenders only cover part of the building, the fit is ambiguous.
+
 ## What this fork adds
 
 On top of ImAAhmad/r6-dissect (which adds movement, aim angles, utility events, scoreboard
 reconciliation, clutches and the aim analysis to redraskal's original):
 
+- **Map blueprints**: the `blueprints` package converts positions to floor and pixel on Ubisoft's
+  blueprint images (Border, Chalet and Coastline so far).
 - **Round clock**: `phase` and `elapsedSeconds` on every event; plant completions are stamped at the
   last action-phase tick instead of the defuser countdown (previously every plant read 0:44).
 - **Kill weapons and loadouts**: `weaponID`, `weaponSlot` and player `loadout`.
