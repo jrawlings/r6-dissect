@@ -231,14 +231,40 @@ type PlayerHealth struct {
 	Points   []HealthPoint `json:"points"`
 }
 
-// healthTimeline puts every player's health changes on the round clock. Values from before the
-// action phase are kept only from the end of prep (the round file opens with the previous
-// round's values).
+// healthTimeline puts every player's health changes on the round clock.
+//
+// The round file opens with a snapshot of every player's health, written before the first tick,
+// and after that a value is only written when it changes. Defenders spawn before the file starts,
+// so the snapshot holds their spawn health: it becomes their first point, at the first clock
+// sample of prep. Attackers' snapshot is what they had at the end of the previous round; a reset to
+// spawn health follows just before the action phase, unless the value did not change (they ended
+// the last round unhurt). So an attacker with no reset starts from the snapshot at t = 0 when it is
+// a spawn value (100 or more).
 func (r *Reader) healthTimeline() []PlayerHealth {
 	if len(r.clockSamples) == 0 {
 		return nil
 	}
+	opening := make(map[int]uint32)
+	for _, s := range r.healthSamples {
+		if s.hasTick {
+			continue
+		}
+		if i := r.playerIndexByHealth(s.health); i >= 0 {
+			opening[i] = s.hp
+		}
+	}
+	prepStart := math.Round(r.clockSamples[0].elapsed*100) / 100
+	if prepStart > 0 {
+		prepStart = 0
+	}
 	series := make(map[int][]HealthPoint)
+	for i, hp := range opening {
+		p := r.Header.Players[i]
+		attacker := p.TeamIndex >= 0 && p.TeamIndex < len(r.Header.Teams) && r.Header.Teams[p.TeamIndex].Role == Attack
+		if !attacker {
+			series[i] = []HealthPoint{{T: prepStart, HP: hp}}
+		}
+	}
 	for _, s := range r.healthSamples {
 		if !s.hasTick {
 			continue
@@ -257,6 +283,19 @@ func (r *Reader) healthTimeline() []PlayerHealth {
 			continue
 		}
 		series[i] = append(pts, HealthPoint{T: t, HP: s.hp})
+	}
+	for i, hp := range opening {
+		p := r.Header.Players[i]
+		attacker := p.TeamIndex >= 0 && p.TeamIndex < len(r.Header.Teams) && r.Header.Teams[p.TeamIndex].Role == Attack
+		if !attacker || hp < 100 {
+			continue
+		}
+		if pts := series[i]; len(pts) == 0 || pts[0].T > 0 {
+			if len(pts) > 0 && pts[0].HP == hp {
+				continue
+			}
+			series[i] = append([]HealthPoint{{T: 0, HP: hp}}, pts...)
+		}
 	}
 	var out []PlayerHealth
 	for i, p := range r.Header.Players {

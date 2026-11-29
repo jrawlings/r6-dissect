@@ -111,10 +111,16 @@ under `skippedRounds`, and the command still succeeds. It fails only when no rou
 {
   "rounds": [ /* one round object per readable round file, see below */ ],
   "stats": [ /* per-player match totals */ ],
+  "result": { "score": [3, 1], "toWin": 4, "overtime": false, "winner": 0, "endedEarly": true },
   "skippedRounds": [ { "file": "…-R03.rec", "index": 2, "error": "…" } ],  // only when a round failed
   "analysis": { /* only with --analyze */ }
 }
 ```
+
+`result` is the final score by team index, from the last recorded round. `toWin` is the score needed
+to win (4 in ranked; 5 once both teams reach 3 and it goes to overtime). `endedEarly` is true when
+neither team reached `toWin`: the match ended before it was decided on rounds, usually a surrender,
+or the replay is missing its last rounds. The replay doesn't record who ended it.
 
 ### Round JSON
 
@@ -264,9 +270,10 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   teammate.
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
-per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Points start at
-the end of prep, so a defender's spawn health isn't listed. About 1 in 15 players has no points and
-some downs show no 0.
+per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Each player
+starts with their spawn health: defenders at the start of prep, attackers just before the action
+phase (t ≈ −0.7, or 0 when they ended the previous round unhurt and no reset was written). Fewer
+than 1% of players have no points (their health component isn't linked); some downs show no 0.
 
 Each `positions[]` sample has:
 
@@ -424,7 +431,9 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   revives the kill feed misses, and team damage (`byTeammate`), which the feed mostly doesn't show.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to
   the hundredth of a second from the packet's tick (`elapsedSeconds` only has whole seconds), and
-  `health[]` lists every player's health changes on the same clock.
+  `health[]` lists every player's health changes on the same clock, from spawn health.
+- **Match result**: `result` with the final score, the score needed to win and `endedEarly` for a
+  match that ended before it was decided (a surrender).
 - **Timestamped movement (Y11S3+)**: every position sample carries `t` on the round clock, samples
   are attributed to players through the replay's player-to-character table instead of entity order,
   and `yaw` comes from the character's rotation. See [How movement timestamps work](#how-movement-timestamps-work).

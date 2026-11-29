@@ -373,6 +373,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 	type output struct {
 		Rounds        []round            `json:"rounds"`
 		PlayerStats   []PlayerMatchStats `json:"stats"`
+		Result        *MatchResult       `json:"result,omitempty"`
 		SkippedRounds []SkippedRound     `json:"skippedRounds,omitempty"`
 		Analysis      *MatchAnalysis     `json:"analysis,omitempty"`
 	}
@@ -405,6 +406,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 	return encoder.Encode(output{
 		Rounds:        rounds,
 		PlayerStats:   m.PlayerStats(),
+		Result:        m.Result(),
 		SkippedRounds: m.skippedRoundsJSON(),
 		Analysis:      AnalyzeMatch(m),
 	})
@@ -433,6 +435,7 @@ func (m *MatchReader) Data() any {
 	type output struct {
 		Rounds        []round            `json:"rounds"`
 		PlayerStats   []PlayerMatchStats `json:"stats"`
+		Result        *MatchResult       `json:"result,omitempty"`
 		SkippedRounds []SkippedRound     `json:"skippedRounds,omitempty"`
 	}
 	rounds := make([]round, 0)
@@ -463,6 +466,7 @@ func (m *MatchReader) Data() any {
 	return output{
 		Rounds:        rounds,
 		PlayerStats:   m.PlayerStats(),
+		Result:        m.Result(),
 		SkippedRounds: m.skippedRoundsJSON(),
 	}
 }
