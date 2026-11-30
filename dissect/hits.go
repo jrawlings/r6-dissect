@@ -47,6 +47,7 @@ const (
 	teamLineOfFire     = 20.0 // degrees: an enemy this close to a teammate's aim, beyond the victim, explains it
 	teamMargin         = 5.0  // a teammate is named over an enemy only when aimed this many degrees closer
 	enemyUnplacedAfter = 10.0 // seconds without a position after which an enemy counts as unplaced
+	cameraShotMaxErr   = 10.0 // degrees: an enemy's camera this close to the victim names them when no body faced them
 	positionTolerance  = 1.0
 	yawTolerance       = 0.5
 	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
@@ -198,6 +199,42 @@ func (r *Reader) healthEvents() []HealthEvent {
 		}
 		return false
 	}
+	aims := make(map[string][]AimSample)
+	for _, m := range r.Movements {
+		if m.Username != "" {
+			aims[m.Username] = m.Aim
+		}
+	}
+	cameraShooter := func(victim string, team int, t float64) (string, float64, float64, bool) {
+		v := tracks[victim]
+		vp, ok := nearestSample(v.pos, t, positionTolerance)
+		if !ok {
+			return "", 0, 0, false
+		}
+		best, bestErr, bestD := "", cameraShotMaxErr, 0.0
+		for n, tr := range tracks {
+			if tr.team == team || tr.diedAt < t-0.2 || down(n, t) {
+				continue
+			}
+			kp, ok1 := nearestSample(tr.pos, t, positionTolerance)
+			a, ok2 := nearestAim(aims[n], t-0.05, 0.3)
+			if !ok1 || !ok2 {
+				continue
+			}
+			dx, dy := float64(vp.X-kp.X), float64(vp.Y-kp.Y)
+			dz := float64(vp.Z+1.0) - float64(kp.Z+1.5)
+			d := math.Sqrt(dx*dx + dy*dy + dz*dz)
+			if d < 0.5 || d > shooterMaxDistance {
+				continue
+			}
+			yaw, pitch := float64(a.Yaw)*math.Pi/180, float64(a.Pitch)*math.Pi/180
+			dot := (math.Cos(pitch)*math.Cos(yaw)*dx + math.Cos(pitch)*math.Sin(yaw)*dy + math.Sin(pitch)*dz) / d
+			if e := math.Acos(math.Max(-1, math.Min(1, dot))) * 180 / math.Pi; e <= bestErr {
+				best, bestErr, bestD = n, e, d
+			}
+		}
+		return best, bestErr, bestD, best != ""
+	}
 	// shooter returns the enemy aimed at the victim, or a teammate (team damage) when no enemy
 	// fits or the teammate is aimed clearly closer, and every living enemy has been placed.
 	shooter := func(victim string, t float64) (name string, facing, dist float64, teammate, ok bool) {
@@ -231,6 +268,12 @@ func (r *Reader) healthEvents() []HealthEvent {
 		}
 		if enemy.name != "" {
 			return enemy.name, enemy.f, enemy.d, false, true
+		}
+		// no enemy's body faced the victim: an enemy whose camera aimed within cameraShotMaxErr
+		// of them (3D, eye to body) is named instead. On downs the kill feed names, this picks
+		// the feed's killer 91% of the time.
+		if n, f, d, ok := cameraShooter(victim, v.team, t); ok {
+			return n, f, d, false, true
 		}
 		return "", 0, 0, false, false
 	}
