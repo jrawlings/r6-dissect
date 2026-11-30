@@ -273,6 +273,12 @@ func (r *Reader) cameraTracks(o *objectTrack, cam uint64) ([]AimSample, []Stance
 	var aims []AimSample
 	var stances []StanceChange
 	lastAim := math.Inf(-1)
+	type camEntry struct {
+		tick    uint32
+		t       float64
+		x, y, z float32
+	}
+	var entries []camEntry
 	cur, pending, pendingN := "", "", 0
 	b := r.b
 	for i := 0; ; {
@@ -297,6 +303,13 @@ func (r *Reader) cameraTracks(o *objectTrack, cam uint64) ([]AimSample, []Stance
 		if !ok {
 			continue
 		}
+		entries = append(entries, camEntry{tick, t, x, y, z})
+	}
+	// a camera's records are not stored in time order (the state stream comes in several
+	// chains): sort them before thinning, or one late record hides all earlier ones
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].tick < entries[j].tick })
+	for _, e := range entries {
+		tick, t, x, y, z := e.tick, e.t, e.x, e.y, e.z
 		if unitVector(x, y, z) {
 			if t-lastAim >= aimSampleStep {
 				yaw := math.Atan2(float64(y), float64(x)) * 180 / math.Pi

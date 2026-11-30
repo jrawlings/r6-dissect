@@ -345,6 +345,12 @@ direction stays within 30° of the body's facing on at least 70% of at least 20 
 matched the first way: median 85%). Ranked player-rounds with no aim went from 185 to 153 of
 2,077.
 
+A camera's records are not stored in time order (the state stream comes in several chains), so
+they are sorted by tick before aim is thinned to one sample per step; read in file order, one late
+record hid every earlier one. Sorting raised the median share of a ranked player-round covered by
+aim from 70% to 75% and kills with an aim sample from 1,246 to 1,287, with accuracy at kills a
+little better (15.9% more than 30° off, from 16.3%).
+
 Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
 (the body is removed); the last player killed in a round keeps their character until the replay ends.
 
