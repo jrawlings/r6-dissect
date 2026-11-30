@@ -241,7 +241,7 @@ Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`
 | `reinforcements[]` | `username`, `time`. Y11S3+: a defender's own +10 followed within 3 s by drawing their gun again (reinforcing puts it away) |
 | `barricades[]`, `utilityEvents[]` | When present in the replay |
 | `locationEvents[]` | Room changes with `username`, `room`, `time`. Not present in Y11S3 replays |
-| `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, `positions[]`, `aim[]` and `stance[]` (see below) |
+| `movements[]` | Per player: `username`, `team`, `objectId` (the character's network object, Y11S3+), `entityId`, `positions[]`, `aim[]` and `stance[]` (see below), `idle` |
 
 `time` in these lists is the raw in-game timer, not `elapsedSeconds`.
 
@@ -337,6 +337,12 @@ and that no other character matches better, fill the gaps in its track. That rai
 share of a ranked player-round covered by aim samples from 57% to 67% and raised the ranked kills
 with an aim sample at the kill from 902 to 937, with the same accuracy (15% more than 30° off). Long gaps remain where no camera
 of the player is found.
+
+`idle` (Y11S3+): `true` when the player never moved more than 2 m from where they spawned and
+never moved their camera, for at least 30 s: AFK or disconnected (a teammate who said his internet
+dropped, killed on his spawn point in two ranked rounds, is the case it was checked on). Across the
+archive it marks 3 ranked player-rounds and 3 in other modes. Such a player sends almost no
+positions, so they also have no aim.
 
 A character left with no camera (often a player who stood still a lot, so a camera can't follow
 their feet on half of all its positions) takes the camera that is near its feet on at least half

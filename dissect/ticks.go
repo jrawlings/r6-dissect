@@ -658,6 +658,7 @@ func (r *Reader) finalizeObjectPositions() {
 		if cam, ok := cams[o.id]; ok {
 			ep.Aim, ep.Stance = r.tracksFor(o, cam)
 		}
+		ep.Idle = idle(ep.Positions, ep.Aim)
 		if player >= 0 {
 			p := r.Header.Players[player]
 			ep.Username = p.Username

@@ -1,5 +1,7 @@
 package dissect
 
+import "math"
+
 type UtilityEvent struct {
 	Operator      string  `json:"operator"`
 	Username      string  `json:"username"`
@@ -56,6 +58,36 @@ type EntityPositions struct {
 	// Y11S3+: where the player looked, about five times a second, and their stance changes
 	Aim    []AimSample    `json:"aim,omitempty"`
 	Stance []StanceChange `json:"stance,omitempty"`
+	// Y11S3+: the player never left their spawn point (within idleRadius) and never moved
+	// their camera, for at least idleMinSeconds: AFK or disconnected
+	Idle bool `json:"idle,omitempty"`
+}
+
+const (
+	idleRadius     = 2.0  // metres
+	idleMinSeconds = 30.0 // seconds alive
+)
+
+// idle reports a character that stayed on its spawn point for the whole round with a
+// camera that never moved.
+func idle(ps []PlayerPosition, aims []AimSample) bool {
+	if len(aims) > 0 {
+		return false
+	}
+	var first, last *PlayerPosition
+	for i := range ps {
+		if ps[i].T == nil {
+			continue
+		}
+		if first == nil {
+			first = &ps[i]
+		}
+		last = &ps[i]
+		if math.Hypot(float64(ps[i].X-first.X), float64(ps[i].Y-first.Y)) > idleRadius {
+			return false
+		}
+	}
+	return first != nil && *last.T-*first.T >= idleMinSeconds
 }
 
 type LocationEvent struct {
