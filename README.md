@@ -317,6 +317,11 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   traps: other traps are often not tracked as gadgets, and a gadget's end next to a hit that a body
   or camera already explains is often a gadget shot during the fight. Grenades and charges anyone
   carries are not attributed (the owner is often unknown).
+  Kapkan's traps are not tracked as gadgets. A trap hit an attacker for exactly 62 in a confirmed
+  case (29 Nov 2026, a Nokk taking 62 and then the rest 0.1 s later), so an attacker's hit of exactly
+  62 that no body or camera explains, in a round with a Kapkan on defense, goes to that Kapkan with
+  `byTrap: "Kapkan"`. Ranked: 5 hits. 62 is also a common gunshot, which is why a shooter facing the
+  victim still comes first.
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Each player

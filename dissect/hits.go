@@ -37,6 +37,9 @@ type HealthEvent struct {
 	// ByGadget: the damage came as a gadget that hurts players (a Thorn, Kapkan or Goyo trap,
 	// a Shumikha grenade...) went off within gadgetBlastRadius of the victim; By is its owner
 	ByGadget uint32 `json:"byGadget,omitempty"`
+	// ByTrap: the damage matches an operator's trap that isn't tracked as a gadget (a Kapkan
+	// trap hits an attacker for exactly kapkanTrapDamage); By is the operator's player
+	ByTrap string `json:"byTrap,omitempty"`
 	// Periodic marks a hit in a run of equal small hits at a steady rhythm: damage over time
 	// from a gadget (Maestro's Evil Eye, gas, fire, a Gu mine), not a gunshot. No shooter is
 	// inferred for these.
@@ -59,7 +62,8 @@ const (
 	yawTolerance       = 0.5
 	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
 	facingHold         = 2.5  // seconds a still player's last facing is trusted
-	gadgetBlastRadius  = 6.0  // metres from where a gadget ended
+	gadgetBlastRadius  = 5.0  // metres from where a gadget ended
+	kapkanTrapDamage   = 62   // HP: one hit of a Kapkan trap (confirmed in-game, 29 Nov 2026)
 	turnLead           = 0.5  // seconds before a hit, and
 	turnLag            = 0.3  // after it, in which a shooter's turn onto the victim is accepted
 )
@@ -375,6 +379,24 @@ func (r *Reader) healthEvents() []HealthEvent {
 		e.ByTeammate = team[g.Owner] == team[victim]
 		return true
 	}
+	// trapHit names a defending Kapkan for an attacker's hit of exactly kapkanTrapDamage: the
+	// traps are not tracked as gadgets, and nobody was facing the victim
+	trapHit := func(victim string, change int, e *HealthEvent) bool {
+		if change != -kapkanTrapDamage {
+			return false
+		}
+		for _, p := range r.Header.Players {
+			if p.Operator.String() != "Kapkan" || p.TeamIndex == team[victim] {
+				continue
+			}
+			if p.TeamIndex < 0 || p.TeamIndex >= len(r.Header.Teams) || r.Header.Teams[p.TeamIndex].Role != Defense {
+				continue
+			}
+			e.By, e.ByTrap = p.Username, "Kapkan"
+			return true
+		}
+		return false
+	}
 	var out []HealthEvent
 	for _, h := range r.Health {
 		pts := h.Points
@@ -417,9 +439,10 @@ func (r *Reader) healthEvents() []HealthEvent {
 				}
 			case change < 0 && !periodic[i]:
 				// a body or camera facing the victim comes first, then a harmful gadget going
-				// off beside them, then a shooter who only turned onto them around the hit
+				// off beside them or a trap's damage, then a shooter who only turned onto them
+				// around the hit
 				by, f, d, mate, late, ok := shooter(h.Username, b.T)
-				if (!ok || late) && gadgetHit(h.Username, b.T, &e) {
+				if (!ok || late) && (gadgetHit(h.Username, b.T, &e) || trapHit(h.Username, change, &e)) {
 					break
 				}
 				if ok {
