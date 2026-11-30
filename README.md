@@ -320,8 +320,36 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   Kapkan's traps are not tracked as gadgets. A trap hit an attacker for exactly 62 in a confirmed
   case (29 Nov 2026, a Nokk taking 62 and then the rest 0.1 s later), so an attacker's hit of exactly
   62 that no body or camera explains, in a round with a Kapkan on defense, goes to that Kapkan with
-  `byTrap: "Kapkan"`. Ranked: 5 hits. 62 is also a common gunshot, which is why a shooter facing the
-  victim still comes first.
+  `byTrap: "Kapkan"`. 62 is also a common gunshot, which is why a shooter facing the victim from
+  within 10 m still comes first.
+
+  Every hit and down also has a `cause`, worked out in this order (the kill feed's killer still
+  overrides `by` on downs):
+
+  | `cause` | Evidence | Ranked hits |
+  |---|---|---|
+  | `fire` | 3 or more drops of exactly 14 HP, 0.28–0.40 s apart (a fire's ticks). `by`: the Goyo, Tachanka or Capitão whose gadget is within 5 m, an enemy's first, else the player's own team's (`byTeammate`) | 73 (15 with `by`) |
+  | `hazard fire` | a fire's ticks within 5 m of a map hazard that went off in the last 20 s (`byEffect`) | 11 |
+  | `over time` | other damage over time (`periodic`: 4+ equal drops of 10 HP or less). `by`: an enemy Smoke, Lesion or Maestro gadget within 5 m | 40 (none with `by` yet) |
+  | `gunfire` | a body or camera facing the player (`byLateTurn` for the weaker late-turn guess) | 4,016 |
+  | `gadget` | a Thorn, Kapkan, Goyo... gadget ending within 5 m (`byGadget`) | 7 |
+  | `trap` | a Kapkan trap's 62 (`byTrap`) | 7 |
+  | `hazard` | the blast of a map hazard within 5 m, 0.7 s before to 0.1 s after its fire records begin (`byEffect`). `by`: the player whose gadget or trap hit the victim in the 0.3 s before, which set it off | 4 |
+  | `explosive` | any thrown or placed gadget (a grenade, a charge) ending within 5 m, 0.1 s before to 0.4 s after the hit (`byGadget`, `by` its owner when known) | 10 |
+  | `fall` | a drop of 2.5 m or more in the 1.5 s before, no enemy within 5 m | 5 |
+  | `melee` | an enemy within 2 m, 25–60 damage, nobody facing the player | 8 |
+
+  A trap or hazard beats a shooter who faces the player from further than 10 m (on a confirmed
+  case, a Kapkan trap hit a Nokk for 62 and set off a gas pipe that downed her 0.1 s later while
+  the trap's owner happened to face her from 28 m). A gadget does not: many gadgets end when shot
+  in the middle of a fight. About 200 ranked hits have no cause. Feed downs credited correctly by
+  the inference alone are unchanged (98.5%).
+
+`effects[]` (Y11S3+): fires and blasts the replay draws, each with `id`, `start` and `end` (round
+clock), `x`, `y`, `z` and `size` (a counter that grows while it spreads, to about 20).
+`hazard: true` when it sits within 1 m of a map object of the two kinds gas pipes are: a gas pipe or
+similar map hazard going off. Confirmed on Consulate (two pipes on the first floor, one blown in
+prep, one set off by a Kapkan trap). The same pipes report exactly the same spot every time.
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Each player

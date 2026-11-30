@@ -18,11 +18,14 @@ import (
 // sample of 63 rounds the inference names the feed's killer 72% of the time, someone else 10%
 // (1.3% a teammate) and no one 16%.
 type HealthEvent struct {
-	T          float64  `json:"t"`
-	Username   string   `json:"username"`
-	Kind       string   `json:"kind"`
-	HP         uint32   `json:"hp"`
-	Change     int      `json:"change"`
+	T        float64 `json:"t"`
+	Username string  `json:"username"`
+	Kind     string  `json:"kind"`
+	HP       uint32  `json:"hp"`
+	Change   int     `json:"change"`
+	// Cause: what did the damage (see the Cause constants), when it can be told; By is who
+	// is responsible, when known
+	Cause      string   `json:"cause,omitempty"`
 	By         string   `json:"by,omitempty"`
 	ByFacing   *float64 `json:"byFacing,omitempty"`   // degrees between By's facing and the player
 	ByDistance *float64 `json:"byDistance,omitempty"` // metres
@@ -40,6 +43,8 @@ type HealthEvent struct {
 	// ByTrap: the damage matches an operator's trap that isn't tracked as a gadget (a Kapkan
 	// trap hits an attacker for exactly kapkanTrapDamage); By is the operator's player
 	ByTrap string `json:"byTrap,omitempty"`
+	// ByEffect: the map hazard effect (Effects[].id) that blew up or burned the player
+	ByEffect uint32 `json:"byEffect,omitempty"`
 	// Periodic marks a hit in a run of equal small hits at a steady rhythm: damage over time
 	// from a gadget (Maestro's Evil Eye, gas, fire, a Gu mine), not a gunshot. No shooter is
 	// inferred for these.
@@ -397,6 +402,177 @@ func (r *Reader) healthEvents() []HealthEvent {
 		}
 		return false
 	}
+	posAt := func(u string, t float64) (PlayerPosition, bool) {
+		if tr := tracks[u]; tr != nil {
+			return nearestSample(tr.pos, t, positionTolerance)
+		}
+		return PlayerPosition{}, false
+	}
+	dist := func(a, b PlayerPosition) float64 { return math.Sqrt(sq(a.X-b.X) + sq(a.Y-b.Y) + sq(a.Z-b.Z)) }
+	// nearestEnemy is the closest living, placed enemy of victim at t
+	nearestEnemy := func(victim string, t float64) (string, float64) {
+		vp, ok := posAt(victim, t)
+		if !ok {
+			return "", math.Inf(1)
+		}
+		name, best := "", math.Inf(1)
+		for n, tr := range tracks {
+			if tr.team == team[victim] || tr.diedAt < t-0.2 {
+				continue
+			}
+			if p, ok := posAt(n, t); ok {
+				if d := dist(p, vp); d < best {
+					name, best = n, d
+				}
+			}
+		}
+		return name, best
+	}
+	// explosiveHit: any thrown or placed gadget (a grenade, a charge...) ending beside the
+	// victim as they were hit; its owner, when known, is responsible
+	explosiveHit := func(victim string, t float64, e *HealthEvent) bool {
+		vp, ok := posAt(victim, t)
+		if !ok {
+			return false
+		}
+		best, bestD := -1, gadgetBlastRadius
+		for gi, g := range r.Gadgets {
+			if (g.Kind != "thrown" && g.Kind != "placed") || len(g.Path) == 0 || blasts[blast{gi, victim}] {
+				continue
+			}
+			if dt := t - g.End; dt < -0.1 || dt > 0.4 {
+				continue
+			}
+			q := g.Path[len(g.Path)-1]
+			if math.Abs(float64(q.X)) < 1 && math.Abs(float64(q.Y)) < 1 {
+				continue
+			}
+			if d := dist(q, vp); d <= bestD {
+				best, bestD = gi, d
+			}
+		}
+		if best < 0 {
+			return false
+		}
+		blasts[blast{best, victim}] = true
+		g := r.Gadgets[best]
+		d := math.Round(bestD*10) / 10
+		e.Cause, e.By, e.ByGadget, e.ByDistance = CauseExplosive, g.Owner, g.ObjectID, &d
+		e.ByTeammate = g.Owner != "" && team[g.Owner] == team[victim]
+		return true
+	}
+	// overTimeSource names what burned or gassed the victim: a map hazard's fire, else an
+	// enemy gadget of an operator whose gadget does damage over time
+	overTimeSource := func(victim string, t float64, fire bool, e *HealthEvent) {
+		e.Cause = CauseOverTime
+		if fire {
+			e.Cause = CauseFire
+		}
+		vp, ok := posAt(victim, t)
+		if !ok {
+			return
+		}
+		if fire {
+			if hz, ok := r.hazardNear(vp, t, false); ok {
+				e.Cause, e.ByEffect = CauseHazardFire, hz.ID
+				return
+			}
+		}
+		// an enemy's gadget first; the player's own team's fire burns them too (a Volcan
+		// shield shot beside them)
+		for _, own := range []bool{false, true} {
+			best, bestD := -1, hazardRadius
+			for gi, g := range r.Gadgets {
+				c, ok := overTimeOps[opOf[g.Owner]]
+				if !ok || (team[g.Owner] == team[victim]) != own || len(g.Path) == 0 || (fire && c != CauseFire) {
+					continue
+				}
+				if t < g.Start || t > g.End+hazardBurn {
+					continue
+				}
+				q, _ := nearestSample(g.Path, t, math.Inf(1))
+				if d := dist(q, vp); d <= bestD {
+					best, bestD = gi, d
+				}
+			}
+			if best >= 0 {
+				g := r.Gadgets[best]
+				d := math.Round(bestD*10) / 10
+				e.Cause, e.By, e.ByGadget, e.ByDistance, e.ByTeammate = overTimeOps[opOf[g.Owner]], g.Owner, g.ObjectID, &d, own
+				return
+			}
+		}
+	}
+	type trigger struct {
+		t  float64
+		by string
+	}
+	lastTrigger := make(map[string]trigger) // a gadget or trap that just hit the player can set off a hazard
+	// attribute sets the cause of a hit and who is responsible, strongest evidence first
+	attribute := func(e *HealthEvent, victim string, t float64, change int, overTime, fireTick bool) {
+		if overTime || fireTick {
+			overTimeSource(victim, t, fireTick, e)
+			return
+		}
+		vp, placed := posAt(victim, t)
+		blastHazard := func() bool {
+			if !placed {
+				return false
+			}
+			hz, ok := r.hazardNear(vp, t, true)
+			if !ok {
+				return false
+			}
+			e.Cause, e.ByEffect = CauseHazard, hz.ID
+			if l := lastTrigger[victim]; l.by != "" && t-l.t <= 0.3 {
+				e.By = l.by // the gadget or trap that just hit the player set it off
+				e.ByTeammate = team[l.by] == team[victim]
+			}
+			return true
+		}
+		by, f, d, mate, late, ok := shooter(victim, t)
+		blastOrTrap := func(withGadgets bool) bool {
+			if withGadgets && gadgetHit(victim, t, e) {
+				e.Cause = CauseGadget
+				return true
+			}
+			if trapHit(victim, change, e) {
+				e.Cause = CauseTrap
+				return true
+			}
+			return blastHazard()
+		}
+		if ok && !late {
+			// a trap or hazard going off beats a shooter who only happens to face the player
+			// from afar (a gadget doesn't: many end when shot during the fight)
+			if d > hazardShooter && blastOrTrap(false) {
+				return
+			}
+			f, d = math.Round(f), math.Round(d*10)/10
+			e.Cause, e.By, e.ByFacing, e.ByDistance, e.ByTeammate = CauseGunfire, by, &f, &d, mate
+			return
+		}
+		if blastOrTrap(true) || explosiveHit(victim, t, e) {
+			return
+		}
+		if placed {
+			if tr := tracks[victim]; tr != nil && fellBefore(tr.pos, t) {
+				if _, near := nearestEnemy(victim, t); near > fallClear {
+					e.Cause = CauseFall
+					return
+				}
+			}
+			if n, near := nearestEnemy(victim, t); near <= meleeReach && -change >= meleeMinDamage && -change <= meleeMaxDamage {
+				dd := math.Round(near*10) / 10
+				e.Cause, e.By, e.ByDistance = CauseMelee, n, &dd
+				return
+			}
+		}
+		if ok {
+			f, d = math.Round(f), math.Round(d*10)/10
+			e.Cause, e.By, e.ByFacing, e.ByDistance, e.ByTeammate, e.ByLateTurn = CauseGunfire, by, &f, &d, mate, true
+		}
+	}
 	var out []HealthEvent
 	for _, h := range r.Health {
 		pts := h.Points
@@ -406,6 +582,7 @@ func (r *Reader) healthEvents() []HealthEvent {
 			pts = pts[1:]
 		}
 		periodic := periodicHits(pts)
+		fire := fireRuns(pts)
 		for i := 1; i < len(pts); i++ {
 			a, b := pts[i-1], pts[i]
 			change := int(b.HP) - int(a.HP)
@@ -428,27 +605,26 @@ func (r *Reader) healthEvents() []HealthEvent {
 				killer, inFeed = feedKiller(h.Username, b.T)
 				e.InFeed = inFeed
 			}
-			switch {
-			case inFeed && killer != "":
+			if change < 0 {
+				attribute(&e, h.Username, b.T, change, periodic[i], fire[i])
+				if e.Cause == CauseGadget || e.Cause == CauseTrap || e.Cause == CauseExplosive {
+					lastTrigger[h.Username] = trigger{b.T, e.By}
+				}
+			}
+			if inFeed && killer != "" {
 				// the feed names who downed the player: use it rather than infer
+				if e.By != killer {
+					e.ByFacing, e.ByDistance, e.ByGadget, e.ByTrap, e.ByLateTurn = nil, nil, 0, "", false
+					if e.Cause == CauseGunfire || e.Cause == "" {
+						e.Cause = CauseGunfire
+						if f, d, ok := aimAt(killer, h.Username, b.T); ok {
+							f, d = math.Round(f), math.Round(d*10)/10
+							e.ByFacing, e.ByDistance = &f, &d
+						}
+					}
+				}
 				e.By = killer
 				e.ByTeammate = team[killer] == team[h.Username]
-				if f, d, ok := aimAt(killer, h.Username, b.T); ok {
-					f, d = math.Round(f), math.Round(d*10)/10
-					e.ByFacing, e.ByDistance = &f, &d
-				}
-			case change < 0 && !periodic[i]:
-				// a body or camera facing the victim comes first, then a harmful gadget going
-				// off beside them or a trap's damage, then a shooter who only turned onto them
-				// around the hit
-				by, f, d, mate, late, ok := shooter(h.Username, b.T)
-				if (!ok || late) && (gadgetHit(h.Username, b.T, &e) || trapHit(h.Username, change, &e)) {
-					break
-				}
-				if ok {
-					f, d = math.Round(f), math.Round(d*10)/10
-					e.By, e.ByFacing, e.ByDistance, e.ByTeammate, e.ByLateTurn = by, &f, &d, mate, late
-				}
 			}
 			out = append(out, e)
 		}

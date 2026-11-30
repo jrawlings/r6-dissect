@@ -30,6 +30,7 @@ const (
 
 func (r *Reader) finalizeGadgets(pawns map[uint32]*objectTrack) {
 	r.findCameras(pawns)
+	r.findEffects(pawns)
 	if len(r.clockSamples) == 0 {
 		return
 	}
