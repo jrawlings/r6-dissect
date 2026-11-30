@@ -45,6 +45,13 @@ func unitVector(x, y, z float32) bool {
 	return n > 0.97 && n < 1.03
 }
 
+// counterEntry reports a camera entry that holds a small counter and two
+// values in [-1, 1] rather than a position: its first word reads as a zero or
+// subnormal float. In some rounds these outnumber the real positions.
+func counterEntry(b []byte) bool {
+	return binary.LittleEndian.Uint32(b)&0x7F800000 == 0
+}
+
 func readVec(b []byte) (float32, float32, float32) {
 	return math.Float32frombits(binary.LittleEndian.Uint32(b)),
 		math.Float32frombits(binary.LittleEndian.Uint32(b[4:])),
@@ -81,7 +88,7 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 				c.some = append(c.some, o)
 			}
 			c.units++
-		} else if c != nil && math.Abs(float64(x)) < 500 && math.Abs(float64(y)) < 500 && math.Abs(float64(z)) < 200 {
+		} else if c != nil && !counterEntry(b[o+8:]) && math.Abs(float64(x)) < 500 && math.Abs(float64(y)) < 500 && math.Abs(float64(z)) < 200 {
 			c.pos = append(c.pos, o)
 		}
 	}
@@ -184,18 +191,47 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 	// A pawn left without a camera (often a player who stood still a lot: a still player sends no
 	// feet positions, so a camera can't follow them on half of all its positions) takes the
 	// camera that is near its feet for at least half of the positions that can be compared, and
-	// that no other pawn matches better.
+	// that no other pawn still without a camera matches better.
 	// Its look direction must also agree with the body's facing (within 30°) on at least 70% of
 	// at least 20 comparable samples, as cameras matched the first way do (median 85%).
+	// A pawn that matches the camera better but already has its own camera doesn't count:
+	// teammates standing together match each other's cameras.
+	byCam := make(map[uint64][]pair)
 	for _, p := range all {
-		if _, done := out[p.pawn]; done || used[p.cam] || p.n*2 < p.cmp || p.n < best[p.cam] {
-			continue
+		byCam[p.cam] = append(byCam[p.cam], p)
+	}
+	rival := func(p pair) bool {
+		for _, q := range byCam[p.cam] {
+			if q.pawn == p.pawn || q.n <= p.n {
+				continue
+			}
+			if _, has := out[q.pawn]; !has {
+				return true
+			}
 		}
-		if o := pawns[p.pawn]; o == nil || !r.aimFollowsBody(o, p.cam) {
-			continue
+		return false
+	}
+	// A camera on the feet two times in three, and no other character on it more often
+	// (it may fill their gaps), may follow the body only half the time (the body's facing
+	// lags the camera): that looser pass runs after the 70% one, so it only adds cameras.
+	for _, loose := range []bool{false, true} {
+		for _, p := range all {
+			if _, done := out[p.pawn]; done || used[p.cam] || p.n*2 < p.cmp || rival(p) {
+				continue
+			}
+			share := 0.7
+			if loose {
+				if p.n*3 < p.cmp*2 || p.n < best[p.cam] {
+					continue
+				}
+				share = 0.5
+			}
+			if o := pawns[p.pawn]; o == nil || !r.aimFollowsBody(o, p.cam, share) {
+				continue
+			}
+			out[p.pawn] = p.cam
+			used[p.cam] = true
 		}
-		out[p.pawn] = p.cam
-		used[p.cam] = true
 	}
 	// A player's camera can change ID during the round (at the start of the action phase, for
 	// one): a pawn also takes other cameras that are near its feet for at least half of the
@@ -291,6 +327,9 @@ func (r *Reader) cameraTracks(o *objectTrack, cam uint64) ([]AimSample, []Stance
 		if at+20 > len(b) {
 			break
 		}
+		if counterEntry(b[at+8:]) {
+			continue
+		}
 		x, y, z := readVec(b[at+8:])
 		if math.IsNaN(float64(x)) || math.IsNaN(float64(y)) || math.IsNaN(float64(z)) {
 			continue
@@ -376,7 +415,7 @@ type yawAt struct {
 
 // aimFollowsBody reports whether a camera's look direction stays within 30° of the character's
 // body facing (held up to 2.5 s) on at least 70% of at least 20 comparable samples.
-func (r *Reader) aimFollowsBody(o *objectTrack, cam uint64) bool {
+func (r *Reader) aimFollowsBody(o *objectTrack, cam uint64, minShare float64) bool {
 	body := r.bodyYaw(o)
 	if len(body) == 0 {
 		return false
@@ -393,7 +432,7 @@ func (r *Reader) aimFollowsBody(o *objectTrack, cam uint64) bool {
 			k++
 		}
 	}
-	return n >= 20 && k*10 >= n*7
+	return n >= 20 && float64(k) >= minShare*float64(n)
 }
 
 // bodyYaw is the character's facing over time, from position records that carry it.

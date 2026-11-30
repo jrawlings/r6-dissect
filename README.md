@@ -328,7 +328,7 @@ forward; those stretches are left out of `aim[]`, so it can have gaps of a few s
 mean the camera didn't move. `stance[]`: `t` and `stance` (`stand`, `crouch`, `prone`) at each
 change, judged from the camera's height above the feet (about 1.0–1.4 m standing, 0.5–0.85 m
 crouched). The ranges overlap (the camera dips when sprinting), and nothing is sent while the
-camera is still, so treat stance as an estimate. About 1 player in 12 has no camera matched.
+camera is still, so treat stance as an estimate. About 1 ranked player-round in 19 has no camera matched.
 
 A player's camera can change ID during the round (often when the action phase starts). Each
 character keeps the camera that best follows its feet, and other cameras that are near its feet
@@ -342,14 +342,27 @@ A character left with no camera (often a player who stood still a lot, so a came
 their feet on half of all its positions) takes the camera that is near its feet on at least half
 the positions that can be compared, that no other character matches better, and whose look
 direction stays within 30° of the body's facing on at least 70% of at least 20 samples (cameras
-matched the first way: median 85%). Ranked player-rounds with no aim went from 185 to 153 of
-2,077.
+matched the first way: median 85%). A camera on the character's feet on at least two thirds of
+those positions, matched best by that character, needs only 50%: the body's facing lags the camera,
+and such cameras agree 60–66% of the time. That looser pass runs after the 70% one, so it never
+takes a camera an earlier pass would have given. Ranked player-rounds with no aim went from 185 to
+153 of 2,077 with the first rule, and to 140 by also skipping a camera that another character still
+without one matches better.
 
 A camera's records are not stored in time order (the state stream comes in several chains), so
 they are sorted by tick before aim is thinned to one sample per step; read in file order, one late
 record hid every earlier one. Sorting raised the median share of a ranked player-round covered by
 aim from 70% to 75% and kills with an aim sample from 1,246 to 1,287, with accuracy at kills a
 little better (15.9% more than 30° off, from 16.3%).
+
+Some of a camera's records hold a small counter (0, 1, 2…) and two values between −1 and 1 instead
+of a position or a direction; their first word reads as a zero float. In some rounds they outnumber
+the real positions, so a camera seemed to sit on its player's feet only a quarter of the time and
+was not matched (7 of 10 players in one Outback round had no aim), and a few read as a direction
+pointing exactly sideways. They are now skipped. Ranked player-rounds with no aim went from 140 to
+111 of 2,077, kills with an aim sample from 1,287 to 1,302 (new ones a median 4° off) and about
+1,000 bogus samples at exactly ±90° of yaw are gone. Most of the 111 left have no camera of their
+own in the replay: the best candidate near their feet is another player's.
 
 Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
 (the body is removed); the last player killed in a round keeps their character until the replay ends.
