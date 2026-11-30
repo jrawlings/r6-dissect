@@ -30,6 +30,10 @@ type HealthEvent struct {
 	// teammate was (team damage), or the kill feed credits a teammate. Most team downs never reach
 	// the kill feed.
 	ByTeammate bool `json:"byTeammate,omitempty"`
+	// ByLateTurn: no enemy faced or aimed at the victim at the moment of the hit, and the one
+	// named turned onto them within half a second before to 0.3 s after it: a weaker guess
+	// (right about 2 times in 3, against about 85% otherwise)
+	ByLateTurn bool `json:"byLateTurn,omitempty"`
 	// Periodic marks a hit in a run of equal small hits at a steady rhythm: damage over time
 	// from a gadget (Maestro's Evil Eye, gas, fire, a Gu mine), not a gunshot. No shooter is
 	// inferred for these.
@@ -52,6 +56,8 @@ const (
 	yawTolerance       = 0.5
 	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
 	facingHold         = 2.5  // seconds a still player's last facing is trusted
+	turnLead           = 0.5  // seconds before a hit, and
+	turnLag            = 0.3  // after it, in which a shooter's turn onto the victim is accepted
 )
 
 type timedTrack struct {
@@ -71,6 +77,14 @@ func facingAt(s []PlayerPosition, t float64) (PlayerPosition, bool) {
 		return nearestSample(s, t, yawTolerance)
 	}
 	return s[i-1], true
+}
+
+// turnSamples are the facings recorded from turnLead before t to turnLag after it: a shooter
+// swinging across the victim as they fire may face them only between two records.
+func turnSamples(s []PlayerPosition, t float64) []PlayerPosition {
+	i := sort.Search(len(s), func(i int) bool { return *s[i].T >= t-turnLead })
+	j := sort.Search(len(s), func(j int) bool { return *s[j].T > t+turnLag })
+	return s[i:j]
 }
 
 func nearestSample(s []PlayerPosition, t, tol float64) (PlayerPosition, bool) {
@@ -147,20 +161,24 @@ func (r *Reader) healthEvents() []HealthEvent {
 		return i > 0 && ps[i-1].HP == 0
 	}
 	// aimAt measures how squarely a player faced the victim at t, and how far away they were.
-	aimAt := func(n, victim string, t float64) (facing, dist float64, ok bool) {
+	// aimWith is aimAt with the shooter's facing taken from face
+	aimWith := func(n, victim string, t float64, face func([]PlayerPosition, float64) (PlayerPosition, bool)) (facing, dist float64, ok bool) {
 		v, tr := tracks[victim], tracks[n]
 		if v == nil || tr == nil {
 			return 0, 0, false
 		}
 		vp, ok1 := nearestSample(v.pos, t, positionTolerance)
 		kp, ok2 := nearestSample(tr.pos, t, positionTolerance)
-		ky, ok3 := facingAt(tr.yaw, t)
+		ky, ok3 := face(tr.yaw, t)
 		if !ok1 || !ok2 || !ok3 {
 			return 0, 0, false
 		}
 		d := math.Sqrt(sq(kp.X-vp.X) + sq(kp.Y-vp.Y) + sq(kp.Z-vp.Z))
 		bearing := math.Atan2(float64(vp.Y-ky.Y), float64(vp.X-ky.X)) * 180 / math.Pi
 		return math.Abs(math.Mod(float64(ky.Yaw)-bearing+540, 360) - 180), d, true
+	}
+	aimAt := func(n, victim string, t float64) (facing, dist float64, ok bool) {
+		return aimWith(n, victim, t, facingAt)
 	}
 	// pastVictim reports whether a teammate's aim runs on past the victim (at distance d) to a
 	// living enemy: they were shooting at that enemy, not at the victim.
@@ -237,10 +255,10 @@ func (r *Reader) healthEvents() []HealthEvent {
 	}
 	// shooter returns the enemy aimed at the victim, or a teammate (team damage) when no enemy
 	// fits or the teammate is aimed clearly closer, and every living enemy has been placed.
-	shooter := func(victim string, t float64) (name string, facing, dist float64, teammate, ok bool) {
+	shooter := func(victim string, t float64) (name string, facing, dist float64, teammate, late, ok bool) {
 		v, ok := tracks[victim]
 		if !ok {
-			return "", 0, 0, false, false
+			return "", 0, 0, false, false, false
 		}
 		type cand struct {
 			name string
@@ -264,18 +282,34 @@ func (r *Reader) healthEvents() []HealthEvent {
 			}
 		}
 		if mate.name != "" && (enemy.name == "" || mate.f+teamMargin < enemy.f) && !unplaced(v.team, t) {
-			return mate.name, mate.f, mate.d, true, true
+			return mate.name, mate.f, mate.d, true, false, true
 		}
 		if enemy.name != "" {
-			return enemy.name, enemy.f, enemy.d, false, true
+			return enemy.name, enemy.f, enemy.d, false, false, true
 		}
 		// no enemy's body faced the victim: an enemy whose camera aimed within cameraShotMaxErr
 		// of them (3D, eye to body) is named instead. On downs the kill feed names, this picks
 		// the feed's killer 91% of the time.
 		if n, f, d, ok := cameraShooter(victim, v.team, t); ok {
-			return n, f, d, false, true
+			return n, f, d, false, false, true
 		}
-		return "", 0, 0, false, false
+		// nor did any camera: an enemy whose body swung onto the victim around the hit
+		swing := cand{f: shooterMaxFacing}
+		for n, tr := range tracks {
+			if tr.team == v.team || tr.diedAt < t-0.2 || down(n, t) {
+				continue
+			}
+			for _, at := range turnSamples(tr.yaw, t) {
+				one := func([]PlayerPosition, float64) (PlayerPosition, bool) { return at, true }
+				if f, d, ok := aimWith(n, victim, t, one); ok && d >= 0.5 && d <= shooterMaxDistance && f <= swing.f {
+					swing = cand{n, f, d}
+				}
+			}
+		}
+		if swing.name != "" {
+			return swing.name, swing.f, swing.d, false, true, true
+		}
+		return "", 0, 0, false, false, false
 	}
 	// feedKiller is who the kill feed credits with downing or killing the victim around t.
 	feedKiller := func(victim string, t float64) (string, bool) {
@@ -327,9 +361,9 @@ func (r *Reader) healthEvents() []HealthEvent {
 					e.ByFacing, e.ByDistance = &f, &d
 				}
 			case change < 0 && !periodic[i]:
-				if by, f, d, mate, ok := shooter(h.Username, b.T); ok {
+				if by, f, d, mate, late, ok := shooter(h.Username, b.T); ok {
 					f, d = math.Round(f), math.Round(d*10)/10
-					e.By, e.ByFacing, e.ByDistance, e.ByTeammate = by, &f, &d, mate
+					e.By, e.ByFacing, e.ByDistance, e.ByTeammate, e.ByLateTurn = by, &f, &d, mate, late
 				}
 			}
 			out = append(out, e)

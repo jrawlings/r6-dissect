@@ -304,6 +304,11 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   rest small (10 HP or less), damage over time or explosions. Treat these as
   likely, not certain: on downs where the feed names an enemy, about 1 in 80 was wrongly put on a
   teammate.
+  When neither a body nor a camera faced the victim at the hit, an enemy whose body faced them
+  (within 15°) in a record from 0.5 s before to 0.3 s after it is named, with `byLateTurn: true`: a
+  shooter swinging onto the victim as they fire can face them only between two records. This is a
+  weaker guess: of those hits followed within 5 s by a down in the feed, the named player made the
+  down 2 times in 3 (85% for other named hits). It named 71 more ranked hits (291 to 220 left).
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Each player
