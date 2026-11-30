@@ -324,6 +324,14 @@ change, judged from the camera's height above the feet (about 1.0–1.4 m standi
 crouched). The ranges overlap (the camera dips when sprinting), and nothing is sent while the
 camera is still, so treat stance as an estimate. About 1 player in 12 has no camera matched.
 
+A player's camera can change ID during the round (often when the action phase starts). Each
+character keeps the camera that best follows its feet, and other cameras that are near its feet
+for at least half the positions that can be compared (a still player sends no feet positions),
+and that no other character matches better, fill the gaps in its track. That raised the median
+share of a ranked player-round covered by aim samples from 57% to 67% and raised the ranked kills
+with an aim sample at the kill from 902 to 937, with the same accuracy (15% more than 30° off). Long gaps remain where no camera
+of the player is found.
+
 Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
 (the body is removed); the last player killed in a round keeps their character until the replay ends.
 
@@ -507,7 +515,8 @@ killer faces the victim with a median error of 6°.
 - **Movement**: timestamps, player attribution and facing are Y11S3+ only; older replays keep the
   original untimed, order-based movement. On Y11S3 about 2% of players can't be matched to their
   character (most often in arcade modes); their samples are listed without a `username`. There is no
-  pitch in `positions[]`; use `aim[]` for where a player looked. Aiming down sights isn't decoded.
+  pitch in `positions[]`; use `aim[]` for where a player looked. Aiming down sights isn't decoded (no camera property was
+  found to follow it yet).
 - **Unread data**: most of the state stream (the camera data's stream) isn't decoded. Its `9F 00`
   records include movement sounds (footsteps that differ for walking, sprinting and crouching).
 - **Room names**: `locationEvents` are empty on Y11S3.

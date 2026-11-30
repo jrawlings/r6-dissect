@@ -358,7 +358,7 @@ func (r *Reader) finalizeObjectPositions() {
 		a, ok := aims[id]
 		if !ok {
 			if cam, has := cams[id]; has {
-				a, _ = r.cameraTracks(pawns[id], cam)
+				a, _ = r.tracksFor(pawns[id], cam)
 			}
 			aims[id] = a
 		}
@@ -433,7 +433,7 @@ func (r *Reader) finalizeObjectPositions() {
 		a, ok := aims[id]
 		if !ok {
 			if cam, has := cams[id]; has {
-				a, _ = r.cameraTracks(pawns[id], cam)
+				a, _ = r.tracksFor(pawns[id], cam)
 			}
 			aims[id] = a
 		}
@@ -608,7 +608,7 @@ func (r *Reader) finalizeObjectPositions() {
 		stamp(o)
 		ep := EntityPositions{EntityID: o.entity, ObjectID: o.id, Positions: o.positions}
 		if cam, ok := cams[o.id]; ok {
-			ep.Aim, ep.Stance = r.cameraTracks(o, cam)
+			ep.Aim, ep.Stance = r.tracksFor(o, cam)
 		}
 		if player >= 0 {
 			p := r.Header.Players[player]

@@ -63,6 +63,7 @@ type Reader struct {
 	Scans                    []Scan                  `json:"scans,omitempty"`
 	Cameras                  []Camera                `json:"cameras,omitempty"`
 	scoreDeltas              []scoreDelta            // small score gains, classified after the round
+	extraCams                map[uint32][]uint64     // pawn -> cameras it had besides its main one
 	Reinforcements           []Reinforcement         `json:"reinforcements,omitempty"`
 	Barricades               []BarricadePlace        `json:"barricades,omitempty"`
 	GadgetDeployments        []GadgetDeployment      `json:"gadgetDeployments,omitempty"`

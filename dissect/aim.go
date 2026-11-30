@@ -115,16 +115,23 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 		tracks[id] = feetOf(o)
 	}
 	type pair struct {
-		pawn uint32
-		cam  uint64
-		n    int
+		pawn     uint32
+		cam      uint64
+		n, total int
+		cmp      int    // positions with a sample of the pawn's feet within 30 ticks
+		lo, hi   uint32 // ticks of the first and last matching position
 	}
 	var all []pair
+	best := make(map[uint64]int) // most matches any pawn has with a camera
 	for id, c := range cands {
 		if c.units < 200 || len(c.pos) < 20 {
 			continue
 		}
-		hits := make(map[uint32]int)
+		type hit struct {
+			n, cmp int
+			lo, hi uint32
+		}
+		hits := make(map[uint32]*hit)
 		for _, o := range c.pos {
 			tick, ok := r.tickAt(o)
 			if !ok {
@@ -143,14 +150,24 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 				if d := int64(f.tick) - int64(tick); d > 30 || d < -30 {
 					continue
 				}
+				h := hits[pid]
+				if h == nil {
+					h = &hit{lo: tick, hi: tick}
+					hits[pid] = h
+				}
+				h.cmp++
 				if math.Hypot(float64(x-f.x), float64(y-f.y)) <= cameraNearFeet {
-					hits[pid]++
+					h.n++
+					h.lo, h.hi = min(h.lo, tick), max(h.hi, tick)
 				}
 			}
 		}
-		for pid, n := range hits {
-			if n >= 10 && n*2 >= len(c.pos) {
-				all = append(all, pair{pid, id, n})
+		for pid, h := range hits {
+			if h.n > best[id] {
+				best[id] = h.n
+			}
+			if h.n >= 10 {
+				all = append(all, pair{pid, id, h.n, len(c.pos), h.cmp, h.lo, h.hi})
 			}
 		}
 	}
@@ -158,14 +175,69 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 	out := make(map[uint32]uint64)
 	used := make(map[uint64]bool)
 	for _, p := range all {
-		if _, done := out[p.pawn]; done || used[p.cam] {
+		if _, done := out[p.pawn]; done || used[p.cam] || p.n*2 < p.total {
 			continue
 		}
 		out[p.pawn] = p.cam
 		used[p.cam] = true
 	}
+	// A player's camera can change ID during the round (at the start of the action phase, for
+	// one): a pawn also takes other cameras that are near its feet for at least half of the
+	// positions that can be compared (a still player sends no feet positions) and that no other
+	// pawn matches better. Their samples only fill the gaps in the
+	// main camera's track (see tracksFor).
+	r.extraCams = make(map[uint32][]uint64)
+	for _, p := range all {
+		if used[p.cam] || p.n*2 < p.cmp || p.n < best[p.cam] {
+			continue
+		}
+		if _, ok := out[p.pawn]; !ok {
+			continue
+		}
+		r.extraCams[p.pawn] = append(r.extraCams[p.pawn], p.cam)
+		used[p.cam] = true
+	}
 	return out
 }
+
+// tracksFor reads a pawn's aim and stance from its camera, filling gaps of more than
+// aimGapFill seconds in that track with samples from the extra cameras it had during the round.
+func (r *Reader) tracksFor(o *objectTrack, cam uint64) ([]AimSample, []StanceChange) {
+	aims, stances := r.cameraTracks(o, cam)
+	extra := r.extraCams[o.id]
+	if len(extra) == 0 {
+		return aims, stances
+	}
+	main := aims
+	covered := func(t float64) bool {
+		i := sort.Search(len(main), func(i int) bool { return main[i].T >= t })
+		for _, k := range []int{i - 1, i} {
+			if k >= 0 && k < len(main) && math.Abs(main[k].T-t) <= aimGapFill/2 {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range extra {
+		a, _ := r.cameraTracks(o, c)
+		for _, s := range a {
+			if !covered(s.T) {
+				aims = append(aims, s)
+			}
+		}
+	}
+	sort.SliceStable(aims, func(i, j int) bool { return aims[i].T < aims[j].T })
+	var merged []AimSample
+	for _, a := range aims {
+		if n := len(merged); n > 0 && a.T-merged[n-1].T < aimSampleStep {
+			continue
+		}
+		merged = append(merged, a)
+	}
+	return merged, stances
+}
+
+const aimGapFill = 1.0
 
 // cameraTracks reads each player's aim and stance.
 func (r *Reader) cameraTracks(o *objectTrack, cam uint64) ([]AimSample, []StanceChange) {
