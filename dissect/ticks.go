@@ -599,6 +599,51 @@ func (r *Reader) finalizeObjectPositions() {
 		}
 	}
 
+	// Some operators play a second body (Skopos's two talons): an unclaimed character whose
+	// object type is rare among the round's characters and matches exactly one claimed
+	// character's is that player's other body. Its samples join the player's track, and its
+	// camera fills gaps in their aim.
+	{
+		kinds := make(map[byte]int)
+		for _, o := range pawns {
+			kinds[o.entity]++
+		}
+		common, most := byte(0), 0
+		for e, n := range kinds {
+			if n > most {
+				common, most = e, n
+			}
+		}
+		var ids []uint32
+		for id := range pawns {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for _, id := range ids {
+			o := pawns[id]
+			if _, taken := owner[id]; taken || o.entity == common {
+				continue
+			}
+			match, n := -1, 0
+			for pi, pid := range playerPawn {
+				if pawns[pid].entity == o.entity {
+					match, n = pi, n+1
+				}
+			}
+			if n != 1 {
+				continue
+			}
+			main := pawns[playerPawn[match]]
+			mergeTracks(main, o)
+			owner[id] = claim{match, 0}
+			if cam, ok := cams[id]; ok {
+				if r.extraCams == nil {
+					r.extraCams = make(map[uint32][]uint64)
+				}
+				r.extraCams[main.id] = append(r.extraCams[main.id], cam)
+			}
+		}
+	}
 	stamp := func(o *objectTrack) {
 		for i := range o.positions {
 			if e, ok := r.elapsedAt(o.ticks[i]); ok {
@@ -736,4 +781,41 @@ func trackAt(r *Reader, o *objectTrack, t float64) (PlayerPosition, bool) {
 		}
 	}
 	return best, found
+}
+
+// mergeTracks adds b's samples to a, in tick order.
+func mergeTracks(a, b *objectTrack) {
+	type sample struct {
+		p    PlayerPosition
+		tick uint32
+		raw  []byte
+		flag byte
+	}
+	var all []sample
+	add := func(o *objectTrack) {
+		for i := range o.positions {
+			s := sample{p: o.positions[i], tick: o.ticks[i]}
+			if i < len(o.raw) {
+				s.raw = o.raw[i]
+			}
+			if i < len(o.flags) {
+				s.flag = o.flags[i]
+			}
+			all = append(all, s)
+		}
+	}
+	add(a)
+	add(b)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].tick < all[j].tick })
+	a.positions, a.ticks, a.raw, a.flags = nil, nil, nil, nil
+	for _, s := range all {
+		a.positions = append(a.positions, s.p)
+		a.ticks = append(a.ticks, s.tick)
+		a.raw = append(a.raw, s.raw)
+		a.flags = append(a.flags, s.flag)
+	}
+	a.largeCount += b.largeCount
+	if b.firstTick < a.firstTick {
+		a.firstTick = b.firstTick
+	}
 }

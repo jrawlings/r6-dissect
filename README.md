@@ -512,7 +512,10 @@ the victim) and the hits they took (health is recorded per player, apart from ch
 with a known character was aimed at them). Players paired the same way in every best pairing are
 kept even when the others tie. When every other team is fully paired and a team has no character
 on its side left, any leftover character is considered. The facing comes from the unit quaternion that follows the position in
-records whose flag byte is 3.
+records whose flag byte is 3. Skopos plays two bodies: an unclaimed character whose object type is
+rare in the round and matches exactly one claimed character's is that player's other body, and its
+samples join the player's track (10 player-rounds, all Skopos). A position near a kill can come
+from the body the player isn't controlling.
 
 Checked on 17 ranked matches (97 rounds): 98% of players matched to a character (over 33 matches
 of all modes, 19 of 2,309 player-rounds are left unmatched, 2 of 1,620 in ranked, both with no
