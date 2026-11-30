@@ -34,6 +34,9 @@ type HealthEvent struct {
 	// named turned onto them within half a second before to 0.3 s after it: a weaker guess
 	// (right about 2 times in 3, against about 85% otherwise)
 	ByLateTurn bool `json:"byLateTurn,omitempty"`
+	// ByGadget: the damage came as a gadget that hurts players (a Thorn, Kapkan or Goyo trap,
+	// a Shumikha grenade...) went off within gadgetBlastRadius of the victim; By is its owner
+	ByGadget uint32 `json:"byGadget,omitempty"`
 	// Periodic marks a hit in a run of equal small hits at a steady rhythm: damage over time
 	// from a gadget (Maestro's Evil Eye, gas, fire, a Gu mine), not a gunshot. No shooter is
 	// inferred for these.
@@ -56,6 +59,7 @@ const (
 	yawTolerance       = 0.5
 	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
 	facingHold         = 2.5  // seconds a still player's last facing is trusted
+	gadgetBlastRadius  = 6.0  // metres from where a gadget ended
 	turnLead           = 0.5  // seconds before a hit, and
 	turnLag            = 0.3  // after it, in which a shooter's turn onto the victim is accepted
 )
@@ -85,6 +89,15 @@ func turnSamples(s []PlayerPosition, t float64) []PlayerPosition {
 	i := sort.Search(len(s), func(i int) bool { return *s[i].T >= t-turnLead })
 	j := sort.Search(len(s), func(j int) bool { return *s[j].T > t+turnLag })
 	return s[i:j]
+}
+
+// harmfulGadgetOps are the operators whose own gadget damages players when it goes off. Their
+// gadgets end as they detonate, so a hit nearby at that moment is theirs. Grenades and charges
+// anyone can carry are left out: the owner of a gadget is not always known, and many gadgets
+// (cameras, jammers, barricades) end when shot in the middle of a gunfight.
+var harmfulGadgetOps = map[string]bool{
+	"Thorn": true, "Kapkan": true, "Goyo": true, "Tachanka": true, "Kaid": true, "Bandit": true,
+	"Ash": true, "Zofia": true, "Fuze": true, "Capitao": true,
 }
 
 func nearestSample(s []PlayerPosition, t, tol float64) (PlayerPosition, bool) {
@@ -320,6 +333,48 @@ func (r *Reader) healthEvents() []HealthEvent {
 		}
 		return "", false
 	}
+	opOf := make(map[string]string)
+	for _, p := range r.Header.Players {
+		opOf[p.Username] = p.Operator.String()
+	}
+	// gadgetHit names the owner of a harmful gadget that ended near the victim as they were hit
+	type blast struct {
+		gadget int
+		victim string
+	}
+	blasts := make(map[blast]bool) // a gadget goes off once: it explains one hit per player
+	gadgetHit := func(victim string, t float64, e *HealthEvent) bool {
+		v := tracks[victim]
+		if v == nil {
+			return false
+		}
+		vp, ok := nearestSample(v.pos, t, positionTolerance)
+		if !ok {
+			return false
+		}
+		best, bestD := -1, gadgetBlastRadius
+		for gi, g := range r.Gadgets {
+			if g.Owner == "" || !harmfulGadgetOps[opOf[g.Owner]] || len(g.Path) == 0 || blasts[blast{gi, victim}] {
+				continue
+			}
+			if dt := t - g.End; dt < -0.1 || dt > 0.4 {
+				continue
+			}
+			q := g.Path[len(g.Path)-1]
+			if d := math.Sqrt(sq(q.X-vp.X) + sq(q.Y-vp.Y) + sq(q.Z-vp.Z)); d <= bestD {
+				best, bestD = gi, d
+			}
+		}
+		if best < 0 {
+			return false
+		}
+		blasts[blast{best, victim}] = true
+		g := r.Gadgets[best]
+		d := math.Round(bestD*10) / 10
+		e.By, e.ByGadget, e.ByDistance = g.Owner, g.ObjectID, &d
+		e.ByTeammate = team[g.Owner] == team[victim]
+		return true
+	}
 	var out []HealthEvent
 	for _, h := range r.Health {
 		pts := h.Points
@@ -361,7 +416,13 @@ func (r *Reader) healthEvents() []HealthEvent {
 					e.ByFacing, e.ByDistance = &f, &d
 				}
 			case change < 0 && !periodic[i]:
-				if by, f, d, mate, late, ok := shooter(h.Username, b.T); ok {
+				// a body or camera facing the victim comes first, then a harmful gadget going
+				// off beside them, then a shooter who only turned onto them around the hit
+				by, f, d, mate, late, ok := shooter(h.Username, b.T)
+				if (!ok || late) && gadgetHit(h.Username, b.T, &e) {
+					break
+				}
+				if ok {
 					f, d = math.Round(f), math.Round(d*10)/10
 					e.By, e.ByFacing, e.ByDistance, e.ByTeammate, e.ByLateTurn = by, &f, &d, mate, late
 				}

@@ -309,6 +309,14 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   shooter swinging onto the victim as they fire can face them only between two records. This is a
   weaker guess: of those hits followed within 5 s by a down in the feed, the named player made the
   down 2 times in 3 (85% for other named hits). It named 71 more ranked hits (291 to 220 left).
+  Before that guess, a hit within 0.1 s before to 0.4 s after a gadget ends (goes off) within 5 m
+  of the victim goes to the gadget's owner, with `byGadget` (its `objectId`), when the gadget belongs
+  to an operator whose own gadget hurts players (Thorn, Kapkan, Goyo, Tachanka, Kaid, Bandit, Ash,
+  Zofia, Fuze, Capitão), once per gadget and player. It was checked on a Thorn trap confirmed
+  in-game (20 damage, 4.3 m, 0.02 s after the trap's record ends) and names 4 ranked hits, all Thorn
+  traps: other traps are often not tracked as gadgets, and a gadget's end next to a hit that a body
+  or camera already explains is often a gadget shot during the fight. Grenades and charges anyone
+  carries are not attributed (the owner is often unknown).
 
 `health[]` (Y11S3+): per player, `username` and `points[]` of `t` (round clock) and `hp`, one point
 per change. A drop is a hit, 0 is downed or dead, a rise is a heal, revive or armor. Each player
