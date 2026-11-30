@@ -12,7 +12,8 @@ import (
 // feed credits. For other hits and downs, By is inferred from positions and facing: the enemy
 // aimed at the player at that moment (within 15°, at most 60 m away). A teammate aimed at the
 // player (within 10°, at most 40 m) is named instead, with ByTeammate set, when no enemy fits or
-// the teammate is aimed at least 5° more squarely, unless their aim runs on past the player to an
+// the teammate is aimed at least 5° more squarely, and every living enemy has a position from the
+// last 10 s, unless their aim runs on past the player to an
 // enemy: friendly fire, which the kill feed mostly doesn't record. Downed players are never named. On a
 // sample of 63 rounds the inference names the feed's killer 72% of the time, someone else 10%
 // (1.3% a teammate) and no one 16%.
@@ -45,6 +46,7 @@ const (
 	teamMaxDistance    = 40.0
 	teamLineOfFire     = 20.0 // degrees: an enemy this close to a teammate's aim, beyond the victim, explains it
 	teamMargin         = 5.0  // a teammate is named over an enemy only when aimed this many degrees closer
+	enemyUnplacedAfter = 10.0 // seconds without a position after which an enemy counts as unplaced
 	positionTolerance  = 1.0
 	yawTolerance       = 0.5
 	facingLead         = 0.02 // seconds: ignore facing recorded at the moment of the damage itself
@@ -121,6 +123,18 @@ func (r *Reader) healthEvents() []HealthEvent {
 			tr.diedAt = *u.T
 		}
 	}
+	killedAt := make(map[string]float64)
+	for _, u := range r.MatchFeedback {
+		if u.Type == Kill && u.T != nil {
+			if k, ok := killedAt[u.Target]; !ok || *u.T < k {
+				killedAt[u.Target] = *u.T
+			}
+		}
+	}
+	killedBefore := func(name string, t float64) bool {
+		k, ok := killedAt[name]
+		return ok && k < t-0.2
+	}
 	downAt := make(map[string][]HealthPoint)
 	for _, h := range r.Health {
 		downAt[h.Username] = h.Points
@@ -160,8 +174,32 @@ func (r *Reader) healthEvents() []HealthEvent {
 		}
 		return false
 	}
+	// unplaced reports whether a living enemy of team has no position within enemyUnplacedAfter
+	// seconds of t (no character, a second body such as Skopos's, or a long still stretch): they
+	// may be the shooter, so a teammate aimed at the victim proves nothing.
+	unplaced := func(team int, t float64) bool {
+		for _, p := range r.Header.Players {
+			if p.TeamIndex == team || down(p.Username, t) {
+				continue
+			}
+			tr := tracks[p.Username]
+			if tr == nil {
+				if !killedBefore(p.Username, t) {
+					return true
+				}
+				continue
+			}
+			if tr.diedAt < t-0.2 {
+				continue
+			}
+			if _, ok := nearestSample(tr.pos, t, enemyUnplacedAfter); !ok {
+				return true
+			}
+		}
+		return false
+	}
 	// shooter returns the enemy aimed at the victim, or a teammate (team damage) when no enemy
-	// fits or the teammate is aimed clearly closer.
+	// fits or the teammate is aimed clearly closer, and every living enemy has been placed.
 	shooter := func(victim string, t float64) (name string, facing, dist float64, teammate, ok bool) {
 		v, ok := tracks[victim]
 		if !ok {
@@ -188,7 +226,7 @@ func (r *Reader) healthEvents() []HealthEvent {
 				mate = cand{n, f, d}
 			}
 		}
-		if mate.name != "" && (enemy.name == "" || mate.f+teamMargin < enemy.f) {
+		if mate.name != "" && (enemy.name == "" || mate.f+teamMargin < enemy.f) && !unplaced(v.team, t) {
 			return mate.name, mate.f, mate.d, true, true
 		}
 		if enemy.name != "" {

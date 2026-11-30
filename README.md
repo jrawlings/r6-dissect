@@ -295,7 +295,9 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   Evil Eye, gas, fire, a Gu mine), is marked `periodic: true` and gets no `by`: nobody was shooting.
 - Team damage: when no enemy fits, or a teammate is aimed at least 5° more squarely, a teammate aimed
   at the player (within 10°, up to 40 m) is named and `byTeammate` is true. A teammate whose aim runs
-  on past the player to an enemy is ignored, since they were shooting at the enemy. Treat these as
+  on past the player to an enemy is ignored, since they were shooting at the enemy. No teammate is
+  named while a living enemy has had no position for 10 s (no character, Skopos's second body, a
+  long still stretch): that enemy may be the shooter. Treat these as
   likely, not certain: on downs where the feed names an enemy, about 1 in 80 was wrongly put on a
   teammate.
 
