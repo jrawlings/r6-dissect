@@ -486,7 +486,11 @@ Since Y11S3 a replay's network data is a run of chunks, each starting with a 12 
 tick (u32), payload length (u32) and 0 (u32). The tick counter is shared by every stream in the file
 and advances about 143 times a second. The parser finds the chunk chains around the position and
 timer packets, notes the tick of every timer packet, and converts each position sample's tick to the
-round clock by interpolating between them. Each position record names its network object; the
+round clock by interpolating between them. Bytes inside a chunk can look like a header with tick 0
+and a length like 0x01000000; taken as a chunk, one would swallow megabytes of real chunks and give
+every sample in them the tick 0 (start of prep). Real chunks stay under 60 KB and tick-0 chunks are
+empty or a few bytes, so headers over 100 KB, or with tick 0 and over 4 KB, are rejected. Each
+position record names its network object; the
 replay's player lists pair each player's ID with the object ID of their character, which is how
 samples are attributed. Players the lists miss are paired with the characters left over on their
 side (defenders' characters exist from the start of the round, attackers' from the action phase):

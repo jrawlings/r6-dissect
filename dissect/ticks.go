@@ -14,14 +14,15 @@ import (
 // The counter advances by about 143 per second of game time.
 
 const (
-	maxChunkTickStep = 2000       // largest tick step between two chunks of one stream
-	maxChunkLength   = 50_000_000 // larger lengths are not chunk headers
-	chunkSearchBack  = 4096       // bytes searched before a marker for its chunk chain
-	minChunkChain    = 8          // fewer chunks in a row are treated as a coincidence
-	ticksPerSecond   = 143.0      // fallback when the timer gave too few samples
-	extrapolateLimit = 15 * 143   // ticks a position may lie outside the timer samples
-	minPawnRecords   = 100        // large position records an object needs to be a player
-	pawnRecordLength = 500        // player objects send position records longer than this
+	maxChunkTickStep = 2000     // largest tick step between two chunks of one stream
+	maxChunkLength   = 100_000  // larger lengths are not chunk headers (real ones stay under 60 KB)
+	maxTickZeroChunk = 4096     // tick-0 chunks are empty or a few bytes; longer ones are not headers
+	chunkSearchBack  = 4096     // bytes searched before a marker for its chunk chain
+	minChunkChain    = 8        // fewer chunks in a row are treated as a coincidence
+	ticksPerSecond   = 143.0    // fallback when the timer gave too few samples
+	extrapolateLimit = 15 * 143 // ticks a position may lie outside the timer samples
+	minPawnRecords   = 100      // large position records an object needs to be a player
+	pawnRecordLength = 500      // player objects send position records longer than this
 )
 
 type chunkSpan struct {
@@ -55,7 +56,9 @@ func (r *Reader) walkChunks(p int) (spans []chunkSpan, end int) {
 		tick := binary.LittleEndian.Uint32(r.b[p:])
 		n := binary.LittleEndian.Uint32(r.b[p+4:])
 		zero := binary.LittleEndian.Uint32(r.b[p+8:])
-		if zero != 0 || n > maxChunkLength || p+12+int(n) > len(r.b) {
+		// Bytes that only look like a header (tick 0 and a length like 0x01000000) would swallow
+		// megabytes of real chunks and give every sample in them the tick 0.
+		if zero != 0 || n > maxChunkLength || (tick == 0 && n > maxTickZeroChunk) || p+12+int(n) > len(r.b) {
 			break
 		}
 		if len(spans) > 0 && (tick < prev || tick-prev > maxChunkTickStep) {
