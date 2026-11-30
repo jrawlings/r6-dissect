@@ -334,10 +334,10 @@ were revived, and most team kills). Hits and downs carry `by`, `byFacing` and `b
   | `gunfire` | a body or camera facing the player (`byLateTurn` for the weaker late-turn guess) | 4,016 |
   | `gadget` | a Thorn, Kapkan, Goyo... gadget ending within 5 m (`byGadget`) | 7 |
   | `trap` | a Kapkan trap's 62 (`byTrap`) | 7 |
-  | `hazard` | the blast of a map hazard within 5 m, 0.7 s before to 0.1 s after its fire records begin (`byEffect`). `by`: the player whose gadget or trap hit the victim in the 0.3 s before, which set it off | 4 |
+  | `hazard` | the blast of a map hazard within 5 m, 0.7 s before to 0.1 s after its fire records begin (`byEffect`). `by`: the player whose gadget or trap hit the victim in the 0.3 s before, which set it off. Also a down the kill feed credits to weapon 70077334926, a gas pipe, with `by` the player it credits (who set it off) | 5 |
   | `explosive` | any thrown or placed gadget (a grenade, a charge) ending within 5 m, 0.1 s before to 0.4 s after the hit (`byGadget`, `by` its owner when known) | 10 |
   | `fall` | a drop of 2.5 m or more in the 1.5 s before, no enemy within 5 m | 5 |
-  | `melee` | an enemy within 2 m, 25–60 damage, nobody facing the player | 8 |
+  | `melee` | a down the kill feed credits to weapon 3099101909, the melee (always one hit: confirmed on kills at arm's length taking the player to 0) | 3 (6 in all modes) |
 
   A trap or hazard beats a shooter who faces the player from further than 10 m (on a confirmed
   case, a Kapkan trap hit a Nokk for 62 and set off a gas pipe that downed her 0.1 s later while

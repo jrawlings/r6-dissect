@@ -13,24 +13,25 @@ const (
 	CauseFire       = "fire"        // fire damage over time from an operator's gadget
 	CauseOverTime   = "over time"   // other damage over time (gas, a Gu mine, Maestro's laser)
 	CauseFall       = "fall"        // a drop of fallHeight or more just before, with no enemy near
-	CauseMelee      = "melee"       // an enemy within meleeReach and nobody aiming at the player
+	CauseMelee      = "melee"       // a kill the feed credits to the melee (always one hit)
 )
 
 const (
-	fireTick       = 14   // HP of one tick of fire
-	fireTickMin    = 0.28 // seconds between fire ticks
-	fireTickMax    = 0.40
-	fireTicks      = 3    // ticks in a row that make a fire
-	hazardRadius   = 5.0  // metres from a hazard's effect
-	hazardLead     = 0.7  // seconds a hazard's blast comes before its fire records start
-	hazardBurn     = 20.0 // seconds a hazard's fire is taken to burn
-	hazardShooter  = 10.0 // metres: a shooter facing the player from further than this loses to a blast
-	fallHeight     = 2.5  // metres dropped in fallWindow before the hit
-	fallWindow     = 1.5
-	fallClear      = 5.0 // metres: no enemy this close
-	meleeReach     = 2.0 // metres
-	meleeMinDamage = 25
-	meleeMaxDamage = 60
+	fireTick      = 14   // HP of one tick of fire
+	fireTickMin   = 0.28 // seconds between fire ticks
+	fireTickMax   = 0.40
+	fireTicks     = 3    // ticks in a row that make a fire
+	hazardRadius  = 5.0  // metres from a hazard's effect
+	hazardLead    = 0.7  // seconds a hazard's blast comes before its fire records start
+	hazardBurn    = 20.0 // seconds a hazard's fire is taken to burn
+	hazardShooter = 10.0 // metres: a shooter facing the player from further than this loses to a blast
+	fallHeight    = 2.5  // metres dropped in fallWindow before the hit
+	fallWindow    = 1.5
+	fallClear     = 5.0 // metres: no enemy this close
+	// weapon IDs of kill feed entries that are not a gun: confirmed against kills at arm's
+	// length taking the player to 0 in one hit (melee), and kills a gas pipe finished
+	meleeWeaponID  = 3099101909
+	hazardWeaponID = 70077334926
 )
 
 // Operators whose own gadget burns or gasses players, by the cause it gives.

@@ -334,9 +334,13 @@ func (r *Reader) healthEvents() []HealthEvent {
 		return "", 0, 0, false, false, false
 	}
 	// feedKiller is who the kill feed credits with downing or killing the victim around t.
+	feedWeapon := make(map[string]uint64) // victim+killer -> weapon of the feed's kill at this down
 	feedKiller := func(victim string, t float64) (string, bool) {
 		for _, u := range r.MatchFeedback {
 			if (u.Type == Kill || u.Type == DBNO) && u.Target == victim && u.T != nil && math.Abs(*u.T-t) <= 2 {
+				if u.Type == Kill {
+					feedWeapon[victim+"\x00"+u.Username] = u.WeaponID
+				}
 				return u.Username, true
 			}
 		}
@@ -562,11 +566,6 @@ func (r *Reader) healthEvents() []HealthEvent {
 					return
 				}
 			}
-			if n, near := nearestEnemy(victim, t); near <= meleeReach && -change >= meleeMinDamage && -change <= meleeMaxDamage {
-				dd := math.Round(near*10) / 10
-				e.Cause, e.By, e.ByDistance = CauseMelee, n, &dd
-				return
-			}
 		}
 		if ok {
 			f, d = math.Round(f), math.Round(d*10)/10
@@ -625,6 +624,13 @@ func (r *Reader) healthEvents() []HealthEvent {
 				}
 				e.By = killer
 				e.ByTeammate = team[killer] == team[h.Username]
+				// the feed's weapon names a melee or a map hazard (credited to whoever set it off)
+				switch feedWeapon[h.Username+"\x00"+killer] {
+				case meleeWeaponID:
+					e.Cause, e.ByFacing, e.ByGadget, e.ByTrap, e.ByEffect = CauseMelee, nil, 0, "", 0
+				case hazardWeaponID:
+					e.Cause, e.ByFacing, e.ByGadget, e.ByTrap = CauseHazard, nil, 0, ""
+				}
 			}
 			out = append(out, e)
 		}
