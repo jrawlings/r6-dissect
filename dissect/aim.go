@@ -181,6 +181,22 @@ func (r *Reader) cameraObjects(pawns map[uint32]*objectTrack) map[uint32]uint64 
 		out[p.pawn] = p.cam
 		used[p.cam] = true
 	}
+	// A pawn left without a camera (often a player who stood still a lot: a still player sends no
+	// feet positions, so a camera can't follow them on half of all its positions) takes the
+	// camera that is near its feet for at least half of the positions that can be compared, and
+	// that no other pawn matches better.
+	// Its look direction must also agree with the body's facing (within 30°) on at least 70% of
+	// at least 20 comparable samples, as cameras matched the first way do (median 85%).
+	for _, p := range all {
+		if _, done := out[p.pawn]; done || used[p.cam] || p.n*2 < p.cmp || p.n < best[p.cam] {
+			continue
+		}
+		if o := pawns[p.pawn]; o == nil || !r.aimFollowsBody(o, p.cam) {
+			continue
+		}
+		out[p.pawn] = p.cam
+		used[p.cam] = true
+	}
 	// A player's camera can change ID during the round (at the start of the action phase, for
 	// one): a pawn also takes other cameras that are near its feet for at least half of the
 	// positions that can be compared (a still player sends no feet positions) and that no other
@@ -343,6 +359,28 @@ const (
 type yawAt struct {
 	t   float64
 	yaw float32
+}
+
+// aimFollowsBody reports whether a camera's look direction stays within 30° of the character's
+// body facing (held up to 2.5 s) on at least 70% of at least 20 comparable samples.
+func (r *Reader) aimFollowsBody(o *objectTrack, cam uint64) bool {
+	body := r.bodyYaw(o)
+	if len(body) == 0 {
+		return false
+	}
+	aims, _ := r.cameraTracks(o, cam)
+	n, k := 0, 0
+	for _, a := range aims {
+		i := sort.Search(len(body), func(i int) bool { return body[i].t > a.T })
+		if i == 0 || a.T-body[i-1].t > 2.5 {
+			continue
+		}
+		n++
+		if math.Abs(math.Mod(float64(a.Yaw-body[i-1].yaw)+540, 360)-180) <= 30 {
+			k++
+		}
+	}
+	return n >= 20 && k*10 >= n*7
 }
 
 // bodyYaw is the character's facing over time, from position records that carry it.

@@ -334,6 +334,13 @@ share of a ranked player-round covered by aim samples from 57% to 67% and raised
 with an aim sample at the kill from 902 to 937, with the same accuracy (15% more than 30° off). Long gaps remain where no camera
 of the player is found.
 
+A character left with no camera (often a player who stood still a lot, so a camera can't follow
+their feet on half of all its positions) takes the camera that is near its feet on at least half
+the positions that can be compared, that no other character matches better, and whose look
+direction stays within 30° of the body's facing on at least 70% of at least 20 samples (cameras
+matched the first way: median 85%). Ranked player-rounds with no aim went from 185 to 153 of
+2,077.
+
 Players send 10–15 samples a second. A player's samples stop about 2–4 seconds after they die
 (the body is removed); the last player killed in a round keeps their character until the replay ends.
 
