@@ -18,6 +18,7 @@
 # Markdown docs (except README)
 *.md
 !README.md
+!ROADMAP.md
 # Memory dumps
 /*.dmp
 
