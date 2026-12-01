@@ -10,6 +10,19 @@ Features to add to this fork. Ticked when shipped.
     kills record a `weaponID` and its slot. No names, no attachments.
   - Needs: a table from item IDs to names, built from loadouts you know you ran (and operators with
     only one choice), and finding where attachments are written.
+  - Known so far (from your Grim loadout, Oregon 30 Nov 16:14, Round 1):
+
+    | ID | Item |
+    |---|---|
+    | 1366019328 | 552 Commando (primary) |
+    | 127174503972 | Bailiff 410 (secondary) |
+    | 133651070240 | Claymore (gadget) |
+    | 374667788026 | Grim's hive launcher (ability) |
+    | 249219679725 | Drone (every attacker) |
+
+    That round you ran a magnified B sight, vertical grip and flash hider. They are not separate items
+    in the replay, and none of the weapon record's dozen properties differ between players (one is just
+    the slot number). Next: the same gun with one attachment changed, to compare.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
