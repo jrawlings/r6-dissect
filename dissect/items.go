@@ -25,6 +25,7 @@ type itemEvent struct {
 	item   uint64
 	reload bool
 	on     bool
+	ammo   *uint32 // set for a magazine count (see shots.go)
 	tick   uint32
 }
 
@@ -69,6 +70,8 @@ func (r *Reader) listenItems() {
 	}
 	r.Listen(heldField, read(false))
 	r.Listen(reloadField, read(true))
+	r.Listen(ammoField, readAmmo)
+	r.Listen(magazineField, readMagazineOwner)
 }
 
 var slotNames = [inventorySlots]WeaponSlot{"drone", PrimarySlot, SecondarySlot, AbilitySlot, GadgetSlot}
@@ -96,7 +99,13 @@ func (r *Reader) finalizeItems() {
 		}
 	}
 	sort.SliceStable(r.itemEvents, func(i, j int) bool { return r.itemEvents[i].tick < r.itemEvents[j].tick })
-	open := make(map[uint64]int) // item -> index in r.Reloads
+	for mag, weapon := range r.magazines {
+		if o, ok := owners[weapon]; ok {
+			owners[mag] = o
+		}
+	}
+	open := make(map[uint64]int)    // item -> index in r.Reloads
+	ammo := make(map[uint64]uint32) // magazine -> last count
 	round := func(v float64) float64 { return math.Round(v*100) / 100 }
 	for _, e := range r.itemEvents {
 		o, ok := owners[e.item]
@@ -109,6 +118,16 @@ func (r *Reader) finalizeItems() {
 		}
 		t = round(t)
 		name := r.Header.Players[o.player].Username
+		if e.ammo != nil {
+			if o.slot == PrimarySlot || o.slot == SecondarySlot {
+				last, seen := ammo[e.item]
+				if n := shotsBetween(last, *e.ammo, seen); n > 0 {
+					r.Shots = append(r.Shots, Shot{T: t, Username: name, Slot: o.slot, ItemID: inv.assets[r.magazines[e.item]], Count: n})
+				}
+			}
+			ammo[e.item] = *e.ammo
+			continue
+		}
 		switch {
 		case !e.reload && e.on:
 			r.HeldItems = append(r.HeldItems, HeldItem{T: t, Username: name, Slot: o.slot, ItemID: inv.assets[e.item]})

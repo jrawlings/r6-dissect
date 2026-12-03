@@ -370,6 +370,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 		HeldItems          []HeldItem          `json:"heldItems,omitempty"`
 		Gadgets            []Gadget            `json:"gadgets,omitempty"`
 		Reloads            []Reload            `json:"reloads,omitempty"`
+		Shots              []Shot              `json:"shots,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
 		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
@@ -404,6 +405,7 @@ func (m *MatchReader) WriteJSONWithAnalysis(out io.Writer) error {
 			HeldItems:          r.HeldItems,
 			Gadgets:            r.Gadgets,
 			Reloads:            r.Reloads,
+			Shots:              r.Shots,
 			LocationEvents:     r.LocationEvents,
 			Warnings:           r.Warnings,
 		})
@@ -438,6 +440,7 @@ func (m *MatchReader) Data() any {
 		HeldItems          []HeldItem          `json:"heldItems,omitempty"`
 		Gadgets            []Gadget            `json:"gadgets,omitempty"`
 		Reloads            []Reload            `json:"reloads,omitempty"`
+		Shots              []Shot              `json:"shots,omitempty"`
 		LocationEvents     []LocationEvent     `json:"locationEvents,omitempty"`
 		Warnings           []ReadWarning       `json:"warnings,omitempty"`
 	}
@@ -471,6 +474,7 @@ func (m *MatchReader) Data() any {
 			HeldItems:          r.HeldItems,
 			Gadgets:            r.Gadgets,
 			Reloads:            r.Reloads,
+			Shots:              r.Shots,
 			LocationEvents:     r.LocationEvents,
 			Warnings:           r.Warnings,
 		})

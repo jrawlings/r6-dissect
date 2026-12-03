@@ -22,7 +22,15 @@ type PlayerRoundStats struct {
 	// DamageTaken (Y10S4+) is the HP the player lost this round from any source, read from the
 	// health component. Boost-health decay is excluded and overkill is not visible. nil before
 	// Y10S4 and in rounds without health data.
-	DamageTaken  *int          `json:"damageTaken,omitempty"`
+	DamageTaken *int `json:"damageTaken,omitempty"`
+	// ShotsFired (Y11S3+) counts rounds fired from the player's primary and secondary, read from
+	// the magazine count. GunHits counts the player's gunfire hits on enemies in healthEvents and
+	// GunDamage the HP they took off. The replay writes health about 15 times a second, so a burst
+	// that lands within one update is one hit: GunHits is not bullets hit, and GunHits/ShotsFired
+	// understates accuracy. nil without ammo data.
+	ShotsFired   *int          `json:"shotsFired,omitempty"`
+	GunHits      *int          `json:"gunHits,omitempty"`
+	GunDamage    *int          `json:"gunDamage,omitempty"`
 	OneVx        int           `json:"1vX,omitempty"`
 	ClutchDetail *ClutchDetail `json:"clutchDetail,omitempty"`
 }
@@ -40,6 +48,10 @@ type PlayerMatchStats struct {
 	HeadshotPercentage float64 `json:"headshotPercentage"`
 	// DamageTaken is the sum over the rounds that have it; nil when no round does.
 	DamageTaken *int `json:"damageTaken,omitempty"`
+	// ShotsFired, GunHits, GunDamage: sums over the rounds that have them.
+	ShotsFired *int `json:"shotsFired,omitempty"`
+	GunHits    *int `json:"gunHits,omitempty"`
+	GunDamage  *int `json:"gunDamage,omitempty"`
 }
 
 // OpeningKill returns the first player to kill.
@@ -122,6 +134,12 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 	for i, v := range r.damageTaken() {
 		v := v
 		stats[i].DamageTaken = &v
+	}
+	if shots, hits, damage, ok := r.shotsAndHits(); ok {
+		for i := range stats {
+			s, h, d := shots[i], hits[i], damage[i]
+			stats[i].ShotsFired, stats[i].GunHits, stats[i].GunDamage = &s, &h, &d
+		}
 	}
 	lastDeath := -1
 	for _, a := range r.MatchFeedback {
@@ -251,6 +269,15 @@ func (m *MatchReader) PlayerStats() []PlayerMatchStats {
 					sum += *stats[i].DamageTaken
 				}
 				stats[i].DamageTaken = &sum
+			}
+			if p.ShotsFired != nil {
+				s, h, d := *p.ShotsFired, *p.GunHits, *p.GunDamage
+				if stats[i].ShotsFired != nil {
+					s += *stats[i].ShotsFired
+					h += *stats[i].GunHits
+					d += *stats[i].GunDamage
+				}
+				stats[i].ShotsFired, stats[i].GunHits, stats[i].GunDamage = &s, &h, &d
 			}
 		}
 	}

@@ -35,10 +35,10 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
 | Weapons | The **weapon** behind every kill (asset ID and name) and which **loadout slot** it was in |
 | Aim and stance | Where each player looks (yaw and pitch, about 5 times a second) and an estimate of their stance (Y11S3+) |
-| Items | Which item each player holds (primary, secondary, gadget, ability, drone) and every reload, on the round clock (Y11S3+) |
+| Items | Which item each player holds (primary, secondary, gadget, ability, drone), every reload and every shot fired, on the round clock (Y11S3+) |
 | Utility | Drones, thrown utility and placed devices with their path, a guessed owner and kind (Y11S3+) |
 | Health | Every player's health through the round on the round clock (Y11S3+): each hit, down and heal |
-| Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, 1vX clutches |
+| Stats | Per round and per match: score, kills, deaths, assists, downs, revives, headshots, headshot %, **damage taken**, **shots fired, gun hits and damage** (Y11S3+), 1vX clutches |
 | Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
 | Movement | Every player's position and facing through the round, **timestamped on the round clock** (Y11S3+) |
 | Anti-cheat | Optional aim analysis per player (`--analyze`) *(experimental)* |
@@ -224,11 +224,12 @@ Event types: `Kill`, `Death`, `DBNO`, `Revive`, `DefuserPlantStart`, `DefuserPla
 
 Round `stats[]`: `username`, `score`, `kills`, `died`, `assists`, `dbnos`, `revives`,
 `headshots`, `headshotPercentage`, `damageTaken` (Y10S4+, HP lost from any source; boost-health decay
-excluded), and for the last player standing on the winning side `1vX` and `clutchDetail`
-(`opponentsAlive`, `timeStarted`, `won`, `kills`).
+excluded), `shotsFired`, `gunHits` and `gunDamage` (Y11S3+, see `shots[]` below), and for the last
+player standing on the winning side `1vX` and `clutchDetail` (`opponentsAlive`, `timeStarted`,
+`won`, `kills`).
 
 Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`, `revives`,
-`headshots`, `headshotPercentage`, `damageTaken`.
+`headshots`, `headshotPercentage`, `damageTaken`, `shotsFired`, `gunHits`, `gunDamage`.
 
 #### Utility *(experimental)* and movement
 
@@ -274,6 +275,15 @@ held item is the kill weapon's slot 87% of the time; most misses are a switch in
 
 `reloads[]` (Y11S3+): `start`, `end`, `username`, `slot`. Reloads take a fixed time per weapon (a
 tactical and a full reload); `end` is missing when the reload never finished.
+
+`shots[]` (Y11S3+): `t`, `username`, `slot` (`primary` or `secondary`), `itemID` and `count`, read
+from each weapon's magazine count, which drops by one per round fired. The replay writes the count
+about 15 times a second, so a fast gun's shots can share an update (`count` 2); shot totals are
+exact, times are to about 0.07 s. A magazine coming out on a reload (the count falls to the one
+chambered round) is not a shot. Round stats count these as `shotsFired`; `gunHits` and
+`gunDamage` are the player's gunfire hits on enemies in `healthEvents` and the HP they took. A burst
+that lands within one update is one hit, so `gunHits / shotsFired` is a floor on accuracy, not
+bullets hit per shot.
 
 `gadgets[]` (Y11S3+): non-player objects that moved with a position: `objectId`, `kind`, `owner`,
 `team`, `start`, `end` and a `path` of about two samples a second. `kind` is a guess: `drone` (long
@@ -550,6 +560,8 @@ reconciliation, clutches and the aim analysis to redraskal's original):
   mid-match without a scoreboard row.
 - **Aim and stance (Y11S3+)**: `aim[]` and `stance[]` on each player's movement, from their camera.
 - **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
+- **Shots fired (Y11S3+)**: `shots[]` from each weapon's magazine count, and `shotsFired`,
+  `gunHits` and `gunDamage` in round and match stats.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
   revives the kill feed misses, and team damage (`byTeammate`), which the feed mostly doesn't show.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to

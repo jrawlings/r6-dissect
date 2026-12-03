@@ -27,14 +27,17 @@ Features to add to this fork. Ticked when shipped.
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
     are no shot times.
-  - Needs: full-rate camera direction (about 29 a second in the replay) during sprays, and each shot's
-    time (see the next item).
-- [ ] **Bullets: shots fired, hit ratio, spread and trajectory.** Shots per fight, shots to hits,
-  how widely shots scatter around the target, and where they went.
-  - Now: hits are known from health drops (`healthEvents`); shots fired are not.
-  - Needs: shot or ammo-count records (reloads are already decoded, so the magazine may be close
-    by); the impact records seen today (a numbered series with positions, busiest during fights)
-    may give where bullets landed.
+  - Needs: full-rate camera direction (about 29 a second in the replay) during sprays; shot times
+    are now in `shots[]`.
+- [ ] **Bullets: spread and trajectory.** How widely shots scatter around the target, and where
+  they went.
+  - Done: shots fired (`shots[]`, `shotsFired`) from each weapon's magazine object
+    (`1ED17FD6` links it to the weapon, `77CA96DE` is its count), and gun hits and damage per
+    player from `healthEvents`.
+  - Still open: bullets hit per shot (health is written about 15 times a second, so one hit can be
+    several bullets); the reserve count may be `400AC829` on the same object (unconfirmed). The
+    impact records seen today (a numbered series with positions, busiest during fights) may give
+    where bullets landed.
 
 ## Open from earlier work
 

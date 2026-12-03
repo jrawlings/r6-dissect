@@ -47,6 +47,7 @@ type Reader struct {
 	positionRawAfter         map[byte][][]byte       // raw bytes after XYZ per entity for quaternion calibration
 	chunks                   []chunkSpan             // Y11S3+: tick-stamped chunks of the network stream, see ticks.go
 	clockSamples             []clockSample           // Y11S3+: ticks of the timer packets
+	magazines                map[uint64]uint64       // Y11S3+: magazine object -> its weapon, see shots.go
 	itemEvents               []itemEvent             // Y11S3+: held and reload flags of items, see items.go
 	objects                  map[uint32]*objectTrack // Y11S3+: position samples per network object
 	roomEntityToPlayer       map[byte]int            // maps room entity bytes to player indices for location tracking
@@ -74,6 +75,7 @@ type Reader struct {
 	HeldItems                []HeldItem              `json:"heldItems,omitempty"`
 	Gadgets                  []Gadget                `json:"gadgets,omitempty"`
 	Reloads                  []Reload                `json:"reloads,omitempty"`
+	Shots                    []Shot                  `json:"shots,omitempty"`
 	LocationEvents           []LocationEvent         `json:"locationEvents,omitempty"`
 	Scoreboard               Scoreboard
 }
