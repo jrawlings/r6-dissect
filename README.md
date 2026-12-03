@@ -181,7 +181,7 @@ real Y11S3 ranked round:
 | --- | --- |
 | `gameVersion`, `codeVersion` | Season build string and numeric build |
 | `timestamp`, `matchID` | When the round was recorded; the match's ID (shared by all its rounds) |
-| `matchType` | `Ranked`, `RankedSoloDuo` (Y11S4+ Solo/Duo queue), `UnrankedY11` (Y11S3+ Unranked), `TeamDeathmatch` (Y11S3+), `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
+| `matchType` | `Ranked`, `RankedSoloDuo` (Y11S4+ Solo/Duo queue), `UnrankedY11` (Y11S3+ Unranked), `TeamDeathmatch` (Y11S3+), `ThreeVsThree` (Y11S4+ 3v3), `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
 | `gamemode`, `map` | Names, or `GameMode(<id>)` / `Map(<id>)` for ones it can't name yet |
 | `site` | The bomb site played. Absent in modes without sites |
 | `roundNumber`, `overtimeRoundNumber`, `roundsPerMatch`, `roundsPerMatchOvertime` | Round counters (0-based) |
@@ -637,8 +637,8 @@ killer faces the victim with a median error of 6°.
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
   `MatchType(<id>)` until they're added. Still unnamed as of Y11S4: game modes `32905809967` and
-  `400321940654`. The Y11S4 Flex ranked queue and the 3v3 playlist haven't been seen in a replay yet.
-  Match types 7 and 13 and the maps `376550097074`, `423767322185`, `430788891316` and
+  `400321940654`. The Y11S4 Flex ranked queue hasn't been seen in a replay yet.
+  Match types 6, 7 and 13 and the maps `376550097074`, `423767322185`, `430788891316` and
   `446546313105` were matched to R6 Tracker's match history by time, playlist and round count.
 - **Hidden names**: when two or more players in a round have a blank name (see Players), a kill feed
   entry with a blank name can't be pinned to one of them and keeps the blank.

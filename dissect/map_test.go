@@ -64,7 +64,7 @@ func TestRankedSoloDuoMatchType(t *testing.T) {
 }
 
 func TestY11MatchTypes(t *testing.T) {
-	for id, want := range map[MatchType]string{7: "UnrankedY11", 13: "TeamDeathmatch", 22: "RankedSoloDuo", 9: "Unranked"} {
+	for id, want := range map[MatchType]string{6: "ThreeVsThree", 7: "UnrankedY11", 13: "TeamDeathmatch", 22: "RankedSoloDuo", 9: "Unranked"} {
 		if got := id.String(); got != want {
 			t.Errorf("MatchType(%d).String() = %q, want %q", int(id), got, want)
 		}

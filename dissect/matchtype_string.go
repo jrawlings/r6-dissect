@@ -14,6 +14,7 @@ func _() {
 	_ = x[CustomGameOnline-4]
 	_ = x[Standard-8]
 	_ = x[Unranked-9]
+	_ = x[ThreeVsThree-6]
 	_ = x[UnrankedY11-7]
 	_ = x[TeamDeathmatch-13]
 	_ = x[RankedSoloDuo-22]
@@ -25,6 +26,7 @@ const (
 	_MatchType_name_2 = "RankedSoloDuo"
 	_MatchType_name_3 = "UnrankedY11"
 	_MatchType_name_4 = "TeamDeathmatch"
+	_MatchType_name_5 = "ThreeVsThree"
 )
 
 var (
@@ -46,6 +48,8 @@ func (i MatchType) String() string {
 		return _MatchType_name_3
 	case i == 13:
 		return _MatchType_name_4
+	case i == 6:
+		return _MatchType_name_5
 	default:
 		return "MatchType(" + strconv.FormatInt(int64(i), 10) + ")"
 	}

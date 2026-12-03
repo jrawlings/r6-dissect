@@ -84,6 +84,7 @@ const (
 	CustomGameOnline MatchType = 4
 	Standard         MatchType = 8  // Y8S3~Y10S1
 	Unranked         MatchType = 9  // Y10S2~
+	ThreeVsThree     MatchType = 6  // Y11S4~: the 3v3 bomb playlist
 	UnrankedY11      MatchType = 7  // Y11S3~: Unranked (R6 Tracker lists these matches as Unranked)
 	TeamDeathmatch   MatchType = 13 // Y11S3~: one 7.5-minute round, no bomb sites
 	RankedSoloDuo    MatchType = 22 // Y11S4~: ranked split into Solo/Duo and Flex queues; this is Solo/Duo
