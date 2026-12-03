@@ -27,6 +27,10 @@ func readPlayer(r *Reader) error {
 	if err != nil {
 		return err
 	}
+	// Y11S4+: the game sometimes writes an empty name for a player (in the header and here),
+	// and the name appears nowhere else in the replay. They get a placeholder from their profile ID
+	// further down so kills, deaths and stats still attach to them.
+	hidden := username == ""
 	if r.Header.CodeVersion >= Y7S4 {
 		if err := r.Seek([]byte{0x40, 0xF2, 0x15, 0x04}); err != nil {
 			return err
@@ -133,6 +137,9 @@ func readPlayer(r *Reader) error {
 	} else {
 		log.Debug().Str("warn", "profileID not found, skipping").Send()
 	}
+	if hidden && profileID != "" {
+		username = hiddenPlayerName(profileID)
+	}
 	p := Player{
 		ID:        unknownId,
 		ProfileID: profileID,
@@ -143,6 +150,7 @@ func readPlayer(r *Reader) error {
 		DissectID: bytes.Clone(id), // a copy: a slice of r.b would pin the whole round buffer after Read
 		uiID:      uiID,
 		slotID:    slotID,
+		hidden:    hidden,
 	}
 	if p.Operator != Recruit && p.Operator.Role() == Defense {
 		p.Spawn = r.Header.Site // We cannot detect the spawn here on defense
@@ -158,12 +166,18 @@ func readPlayer(r *Reader) error {
 	found := false
 	foundIndex := -1
 	for i, existing := range r.Header.Players {
-		if existing.Username == p.Username ||
+		if (existing.Username == p.Username && p.Username != "") ||
+			(hidden && existing.Username == "") || // the header's blank slot for this player
 			(r.Header.CodeVersion < Y8S2 && existing.ID == p.ID && p.ID != 0) ||
 			(r.Header.CodeVersion >= Y8S2 && bytes.Equal(existing.DissectID, p.DissectID)) ||
 			(r.Header.CodeVersion <= Y7S2 && strings.HasPrefix(p.Username, existing.Username)) {
 			r.Header.Players[i].ProfileID = p.ProfileID
-			r.Header.Players[i].Username = p.Username
+			if p.Username != "" {
+				r.Header.Players[i].Username = p.Username
+			}
+			if hidden {
+				r.Header.Players[i].hidden = true
+			}
 			r.Header.Players[i].Operator = p.Operator
 			r.Header.Players[i].Spawn = p.Spawn
 			r.Header.Players[i].DissectID = p.DissectID
@@ -243,4 +257,14 @@ func readAtkOpSwap(r *Reader) error {
 		}
 	}
 	return nil
+}
+
+// hiddenPlayerName is the stand-in username for a player whose name the game left blank.
+// It is stable across rounds and matches because it comes from the profile ID.
+func hiddenPlayerName(profileID string) string {
+	id := profileID
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	return "Hidden-" + id
 }

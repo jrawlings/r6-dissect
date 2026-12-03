@@ -49,9 +49,13 @@ func _() {
 	_ = x[CalypsoCasino-419965653950]
 	_ = x[CoastlineY11-436375283234]
 	_ = x[OutbackY11-441825219764]
+	_ = x[KanalY11-441408792952]
+	_ = x[PresidentialPlaneY11-439976373310]
+	_ = x[EmeraldPlainsY11-441842102525]
+	_ = x[StadiumBravoY11-447442858240]
 }
 
-const _Map_name = "ClubHouseKafeDostoyevskyKanalYachtPresidentialPlaneConsulateY7BartlettUCoastlineTowerVillaFortressHerefordBaseThemeParkOregonHouseChaletStadiumBravoSkyscraperBorderFavelaBankOutbackEmeraldPlainsNighthavenLabsConsulateLairFortressY10Stadium2020ClubHouseY10ChaletY10BorderY10BankY10KafeDostoyevskyY10LairY10NighthavenLabsY10ConsulateY10OregonY11VillaY11CalypsoCasinoCoastlineY11OutbackY11"
+const _Map_name = "ClubHouseKafeDostoyevskyKanalYachtPresidentialPlaneConsulateY7BartlettUCoastlineTowerVillaFortressHerefordBaseThemeParkOregonHouseChaletStadiumBravoSkyscraperBorderFavelaBankOutbackEmeraldPlainsNighthavenLabsConsulateLairFortressY10Stadium2020ClubHouseY10ChaletY10BorderY10BankY10KafeDostoyevskyY10LairY10NighthavenLabsY10ConsulateY10OregonY11VillaY11CalypsoCasinoCoastlineY11OutbackY11KanalY11PresidentialPlaneY11EmeraldPlainsY11StadiumBravoY11"
 
 var _Map_map = map[Map]string{
 	837214085:    _Map_name[0:9],
@@ -94,7 +98,11 @@ var _Map_map = map[Map]string{
 	419965653950: _Map_name[351:364],
 	434715462383: _Map_name[334:343],
 	436375283234: _Map_name[364:376],
+	439976373310: _Map_name[394:414],
+	441408792952: _Map_name[386:394],
 	441825219764: _Map_name[376:386],
+	441842102525: _Map_name[414:430],
+	447442858240: _Map_name[430:445],
 }
 
 func (i Map) String() string {

@@ -14,11 +14,13 @@ func _() {
 	_ = x[CustomGameOnline-4]
 	_ = x[Standard-8]
 	_ = x[Unranked-9]
+	_ = x[RankedSoloDuo-22]
 }
 
 const (
 	_MatchType_name_0 = "QuickMatchRankedCustomGameLocalCustomGameOnline"
 	_MatchType_name_1 = "StandardUnranked"
+	_MatchType_name_2 = "RankedSoloDuo"
 )
 
 var (
@@ -34,6 +36,8 @@ func (i MatchType) String() string {
 	case 8 <= i && i <= 9:
 		i -= 8
 		return _MatchType_name_1[_MatchType_index_1[i]:_MatchType_index_1[i+1]]
+	case i == 22:
+		return _MatchType_name_2
 	default:
 		return "MatchType(" + strconv.FormatInt(int64(i), 10) + ")"
 	}

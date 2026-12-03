@@ -137,7 +137,13 @@ func (r *Reader) finalizeGadgets(pawns map[uint32]*objectTrack) {
 		}
 		out = append(out, g)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	// r.objects is a map, so break start-time ties by object ID to keep the output order stable
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Start != out[j].Start {
+			return out[i].Start < out[j].Start
+		}
+		return out[i].ObjectID < out[j].ObjectID
+	})
 	r.Gadgets = out
 }
 

@@ -180,7 +180,7 @@ real Y11S3 ranked round:
 | --- | --- |
 | `gameVersion`, `codeVersion` | Season build string and numeric build |
 | `timestamp`, `matchID` | When the round was recorded; the match's ID (shared by all its rounds) |
-| `matchType` | `Ranked`, `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
+| `matchType` | `Ranked`, `RankedSoloDuo` (Y11S4+ Solo/Duo queue), `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
 | `gamemode`, `map` | Names, or `GameMode(<id>)` / `Map(<id>)` for ones it can't name yet |
 | `site` | The bomb site played. Absent in modes without sites |
 | `roundNumber`, `overtimeRoundNumber`, `roundsPerMatch`, `roundsPerMatchOvertime` | Round counters (0-based) |
@@ -192,7 +192,7 @@ real Y11S3 ranked round:
 
 | Field | Notes |
 | --- | --- |
-| `username`, `profileID`, `id` | Ubisoft name and IDs |
+| `username`, `profileID`, `id` | Ubisoft name and IDs. Y11S4+ replays sometimes carry a blank name; that player is named `Hidden-<first 8 characters of profileID>`, and kill feed entries for them use that name when they are the only blank-named player in the round |
 | `teamIndex` | Index into `teams` |
 | `operator` | `{name, id}`; reflects attacker operator swaps during prep |
 | `spawn` | Attacker spawn point, or the defended site for defenders |
@@ -612,7 +612,12 @@ killer faces the victim with a median error of 6°.
   records include movement sounds (footsteps that differ for walking, sprinting and crouching).
 - **Room names**: `locationEvents` are empty on Y11S3.
 - **Unknown IDs**: new maps, modes and match types show as `Map(<id>)`, `GameMode(<id>)`,
-  `MatchType(<id>)` until they're added.
+  `MatchType(<id>)` until they're added. Still unnamed as of Y11S4: match types 7 and 13 (13 is a
+  one-round deathmatch-style playlist), game modes `32905809967` and `400321940654`, and the maps
+  `376550097074`, `423767322185`, `430788891316` and `446546313105`. The Y11S4 Flex ranked queue
+  hasn't been seen in a replay yet.
+- **Hidden names**: when two or more players in a round have a blank name (see Players), a kill feed
+  entry with a blank name can't be pinned to one of them and keeps the blank.
 - **Drone and camera kills**: there's no destruction event decoded yet (drones stay in the data
   after they're destroyed). Drone and camera kills are matched from score, held weapon and aim
   (see above), so a kill with no aim samples is missed. Cameras added by operators (Valkyrie,

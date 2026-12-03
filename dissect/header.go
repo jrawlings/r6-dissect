@@ -56,6 +56,7 @@ type Player struct {
 	Loadout      *Loadout `json:"loadout,omitempty"` // Y8S1+: equipment at the end of prep, see Loadout
 	DissectID    []byte   `json:"-" deep:"-"`        // dissect player id at end of packet (4 bytes)
 	uiID         uint64   `json:"-" deep:"-"`
+	hidden       bool     // the game left this player's name blank; Username is a placeholder
 	slotID       []byte   `json:"-" deep:"-"` // Y10S4+: player slot entity ID, links health components to players (4 bytes)
 }
 
@@ -81,8 +82,9 @@ const (
 	Ranked           MatchType = 2
 	CustomGameLocal  MatchType = 3
 	CustomGameOnline MatchType = 4
-	Standard         MatchType = 8 // Y8S3~Y10S1
-	Unranked         MatchType = 9 // Y10S2~
+	Standard         MatchType = 8  // Y8S3~Y10S1
+	Unranked         MatchType = 9  // Y10S2~
+	RankedSoloDuo    MatchType = 22 // Y11S4~: ranked split into Solo/Duo and Flex queues; this is Solo/Duo
 
 	Bomb           GameMode = 327933806
 	SecureArea     GameMode = 1983085217
@@ -130,6 +132,11 @@ const (
 	CalypsoCasino      Map = 419965653950
 	CoastlineY11       Map = 436375283234
 	OutbackY11         Map = 441825219764
+	// New IDs seen in Y11S3/Y11S4 replays; identified from bomb site names and R6 Tracker.
+	KanalY11             Map = 441408792952
+	PresidentialPlaneY11 Map = 439976373310
+	EmeraldPlainsY11     Map = 441842102525
+	StadiumBravoY11      Map = 447442858240
 
 	KilledOpponents  WinCondition = "KilledOpponents"
 	SecuredArea      WinCondition = "SecuredArea" // TODO

@@ -272,6 +272,20 @@ func readMatchFeedback(r *Reader) error {
 			return err
 		}
 		log.Debug().Str("target", target).Msg("kill target parsed")
+		// Kill packets name players by string, and a player whose name the game left blank
+		// shows up as "". With only one such player in the round the blank can only be them.
+		if h := r.soleHiddenPlayer(); h >= 0 {
+			hp := r.Header.Players[h]
+			if target == "" && !empty {
+				target = hp.Username
+			} else if empty && target != "" {
+				// A blank killer is normally a suicide or fall damage (a Death). If the victim is on
+				// the other team from the hidden player, it was the hidden player's kill.
+				if t := r.PlayerIndexByUsername(target); t >= 0 && r.Header.Players[t].TeamIndex != hp.TeamIndex {
+					username, empty = hp.Username, false
+				}
+			}
+		}
 		if empty {
 			if len(target) > 0 {
 				u := MatchUpdate{

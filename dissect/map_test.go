@@ -30,3 +30,31 @@ func TestY11S3MapsAreKnown(t *testing.T) {
 		t.Error("old Villa/Coastline/Outback names changed")
 	}
 }
+
+// Kanal, Presidential Plane, Emerald Plains and Stadium Bravo showed up with new IDs in Y11S3/Y11S4
+// replays (identified from their bomb site names and R6 Tracker).
+func TestY11NewMapIDsAreKnown(t *testing.T) {
+	for id, want := range map[Map]string{
+		441408792952: "KanalY11",
+		439976373310: "PresidentialPlaneY11",
+		441842102525: "EmeraldPlainsY11",
+		447442858240: "StadiumBravoY11",
+	} {
+		if got := id.String(); got != want {
+			t.Errorf("Map(%d).String() = %q, want %q", int64(id), got, want)
+		}
+	}
+	if Kanal.String() != "Kanal" || PresidentialPlane.String() != "PresidentialPlane" || StadiumBravo.String() != "StadiumBravo" {
+		t.Error("old map names changed")
+	}
+}
+
+// Y11S4 split ranked into Solo/Duo and Flex; Solo/Duo replays carry match type 22.
+func TestRankedSoloDuoMatchType(t *testing.T) {
+	if got := MatchType(22).String(); got != "RankedSoloDuo" {
+		t.Errorf("MatchType(22).String() = %q, want RankedSoloDuo", got)
+	}
+	if Ranked.String() != "Ranked" || Unranked.String() != "Unranked" {
+		t.Error("existing match type names changed")
+	}
+}

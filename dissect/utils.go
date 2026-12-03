@@ -192,3 +192,18 @@ func (c *excelCompass) Float(n float64, precision int) *excelCompass {
 	c.f.SetCellFloat(c.s, c.Cell(), n, precision, 64)
 	return c
 }
+
+// soleHiddenPlayer returns the index of the only player whose name the game left blank, or -1
+// when there is none or more than one (then a blank name in a packet is ambiguous).
+func (r *Reader) soleHiddenPlayer() int {
+	idx := -1
+	for i, p := range r.Header.Players {
+		if p.hidden {
+			if idx >= 0 {
+				return -1
+			}
+			idx = i
+		}
+	}
+	return idx
+}
