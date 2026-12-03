@@ -39,6 +39,10 @@ func TestY11NewMapIDsAreKnown(t *testing.T) {
 		439976373310: "PresidentialPlaneY11",
 		441842102525: "EmeraldPlainsY11",
 		447442858240: "StadiumBravoY11",
+		430788891316: "ThemeParkY11",
+		423767322185: "SkyscraperY11",
+		446546313105: "HouseY11",
+		376550097074: "CloseQuarter",
 	} {
 		if got := id.String(); got != want {
 			t.Errorf("Map(%d).String() = %q, want %q", int64(id), got, want)
@@ -56,5 +60,13 @@ func TestRankedSoloDuoMatchType(t *testing.T) {
 	}
 	if Ranked.String() != "Ranked" || Unranked.String() != "Unranked" {
 		t.Error("existing match type names changed")
+	}
+}
+
+func TestY11MatchTypes(t *testing.T) {
+	for id, want := range map[MatchType]string{7: "UnrankedY11", 13: "TeamDeathmatch", 22: "RankedSoloDuo", 9: "Unranked"} {
+		if got := id.String(); got != want {
+			t.Errorf("MatchType(%d).String() = %q, want %q", int(id), got, want)
+		}
 	}
 }

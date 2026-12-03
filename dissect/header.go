@@ -84,6 +84,8 @@ const (
 	CustomGameOnline MatchType = 4
 	Standard         MatchType = 8  // Y8S3~Y10S1
 	Unranked         MatchType = 9  // Y10S2~
+	UnrankedY11      MatchType = 7  // Y11S3~: Unranked (R6 Tracker lists these matches as Unranked)
+	TeamDeathmatch   MatchType = 13 // Y11S3~: one 7.5-minute round, no bomb sites
 	RankedSoloDuo    MatchType = 22 // Y11S4~: ranked split into Solo/Duo and Flex queues; this is Solo/Duo
 
 	Bomb           GameMode = 327933806
@@ -137,6 +139,10 @@ const (
 	PresidentialPlaneY11 Map = 439976373310
 	EmeraldPlainsY11     Map = 441842102525
 	StadiumBravoY11      Map = 447442858240
+	ThemeParkY11         Map = 430788891316
+	SkyscraperY11        Map = 423767322185
+	HouseY11             Map = 446546313105
+	CloseQuarter         Map = 376550097074 // Team Deathmatch only
 
 	KilledOpponents  WinCondition = "KilledOpponents"
 	SecuredArea      WinCondition = "SecuredArea" // TODO
