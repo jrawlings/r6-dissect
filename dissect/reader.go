@@ -318,6 +318,8 @@ func (r *Reader) Read() error {
 		r.stampExactTimes()
 		r.HealthEvents = r.healthEvents()
 		r.finalizeItems()
+		// after finalizeItems: reads shots and held items
+		r.estimateBullets()
 		// after finalizeItems and finalizePositions: reads held items, aim and drone paths
 		r.classifyScoreDeltas()
 		r.backfillLeadingUpdates()

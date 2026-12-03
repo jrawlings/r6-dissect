@@ -38,3 +38,26 @@ func TestReadMagazineOwner(t *testing.T) {
 		t.Errorf("magazine owner = %x, want f005ff58", got)
 	}
 }
+
+func TestBulletsFor(t *testing.T) {
+	var id uint64
+	for k, v := range bodyDamage {
+		if ItemName(k) == "F2" {
+			id = k
+			if v != 37 {
+				t.Fatalf("F2 body damage = %d, want 37", v)
+			}
+		}
+	}
+	for _, c := range []struct{ damage, want int }{
+		{37, 1}, {27, 1}, {41, 1}, // body, limb, the common 1.1
+		{54, 2}, {74, 2}, {111, 3},
+	} {
+		if got := bulletsFor(id, c.damage); got != c.want {
+			t.Errorf("bulletsFor(F2, %d) = %d, want %d", c.damage, got, c.want)
+		}
+	}
+	if got := bulletsFor(0, 90); got != 1 {
+		t.Errorf("unknown weapon: got %d, want 1", got)
+	}
+}

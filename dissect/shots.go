@@ -99,12 +99,12 @@ func shotsBetween(last, now uint32, seen bool) int {
 	return int(last - now)
 }
 
-// shotsAndHits counts each player's shots fired, and gunfire hits on enemies and the HP they
-// took, this round. ok is false when the round has no ammo data (before Y11S3, or no inventory
+// shotsAndHits counts each player's shots fired, and gunfire hits on enemies, the bullets
+// estimated in them and the HP they took, this round. ok is false when the round has no ammo data (before Y11S3, or no inventory
 // found).
-func (r *Reader) shotsAndHits() (shots, hits, damage []int, ok bool) {
+func (r *Reader) shotsAndHits() (shots, hits, bullets, damage []int, ok bool) {
 	if len(r.Shots) == 0 {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	index := make(map[string]int)
 	for i, p := range r.Header.Players {
@@ -113,6 +113,7 @@ func (r *Reader) shotsAndHits() (shots, hits, damage []int, ok bool) {
 	shots = make([]int, len(r.Header.Players))
 	hits = make([]int, len(r.Header.Players))
 	damage = make([]int, len(r.Header.Players))
+	bullets = make([]int, len(r.Header.Players))
 	for _, s := range r.Shots {
 		if i, ok := index[s.Username]; ok {
 			shots[i] += s.Count
@@ -124,8 +125,9 @@ func (r *Reader) shotsAndHits() (shots, hits, damage []int, ok bool) {
 		}
 		if i, ok := index[e.By]; ok {
 			hits[i]++
+			bullets[i] += e.Bullets
 			damage[i] -= e.Change
 		}
 	}
-	return shots, hits, damage, true
+	return shots, hits, bullets, damage, true
 }

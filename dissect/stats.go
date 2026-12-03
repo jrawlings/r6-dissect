@@ -27,9 +27,12 @@ type PlayerRoundStats struct {
 	// the magazine count. GunHits counts the player's gunfire hits on enemies in healthEvents and
 	// GunDamage the HP they took off. The replay writes health about 15 times a second, so a burst
 	// that lands within one update is one hit: GunHits is not bullets hit, and GunHits/ShotsFired
-	// understates accuracy. nil without ammo data.
+	// understates accuracy. BulletsHit estimates the bullets in those hits from the weapon's
+	// damage (see bullets.go), so BulletsHit / ShotsFired estimates accuracy. nil without ammo
+	// data.
 	ShotsFired   *int          `json:"shotsFired,omitempty"`
 	GunHits      *int          `json:"gunHits,omitempty"`
+	BulletsHit   *int          `json:"bulletsHit,omitempty"`
 	GunDamage    *int          `json:"gunDamage,omitempty"`
 	OneVx        int           `json:"1vX,omitempty"`
 	ClutchDetail *ClutchDetail `json:"clutchDetail,omitempty"`
@@ -48,9 +51,10 @@ type PlayerMatchStats struct {
 	HeadshotPercentage float64 `json:"headshotPercentage"`
 	// DamageTaken is the sum over the rounds that have it; nil when no round does.
 	DamageTaken *int `json:"damageTaken,omitempty"`
-	// ShotsFired, GunHits, GunDamage: sums over the rounds that have them.
+	// ShotsFired, GunHits, BulletsHit, GunDamage: sums over the rounds that have them.
 	ShotsFired *int `json:"shotsFired,omitempty"`
 	GunHits    *int `json:"gunHits,omitempty"`
+	BulletsHit *int `json:"bulletsHit,omitempty"`
 	GunDamage  *int `json:"gunDamage,omitempty"`
 }
 
@@ -135,10 +139,10 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 		v := v
 		stats[i].DamageTaken = &v
 	}
-	if shots, hits, damage, ok := r.shotsAndHits(); ok {
+	if shots, hits, bullets, damage, ok := r.shotsAndHits(); ok {
 		for i := range stats {
-			s, h, d := shots[i], hits[i], damage[i]
-			stats[i].ShotsFired, stats[i].GunHits, stats[i].GunDamage = &s, &h, &d
+			s, h, b, d := shots[i], hits[i], bullets[i], damage[i]
+			stats[i].ShotsFired, stats[i].GunHits, stats[i].BulletsHit, stats[i].GunDamage = &s, &h, &b, &d
 		}
 	}
 	lastDeath := -1
@@ -271,13 +275,14 @@ func (m *MatchReader) PlayerStats() []PlayerMatchStats {
 				stats[i].DamageTaken = &sum
 			}
 			if p.ShotsFired != nil {
-				s, h, d := *p.ShotsFired, *p.GunHits, *p.GunDamage
+				s, h, b, d := *p.ShotsFired, *p.GunHits, *p.BulletsHit, *p.GunDamage
 				if stats[i].ShotsFired != nil {
 					s += *stats[i].ShotsFired
 					h += *stats[i].GunHits
+					b += *stats[i].BulletsHit
 					d += *stats[i].GunDamage
 				}
-				stats[i].ShotsFired, stats[i].GunHits, stats[i].GunDamage = &s, &h, &d
+				stats[i].ShotsFired, stats[i].GunHits, stats[i].BulletsHit, stats[i].GunDamage = &s, &h, &b, &d
 			}
 		}
 	}

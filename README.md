@@ -224,12 +224,12 @@ Event types: `Kill`, `Death`, `DBNO`, `Revive`, `DefuserPlantStart`, `DefuserPla
 
 Round `stats[]`: `username`, `score`, `kills`, `died`, `assists`, `dbnos`, `revives`,
 `headshots`, `headshotPercentage`, `damageTaken` (Y10S4+, HP lost from any source; boost-health decay
-excluded), `shotsFired`, `gunHits` and `gunDamage` (Y11S3+, see `shots[]` below), and for the last
+excluded), `shotsFired`, `gunHits`, `bulletsHit` and `gunDamage` (Y11S3+, see `shots[]` below), and for the last
 player standing on the winning side `1vX` and `clutchDetail` (`opponentsAlive`, `timeStarted`,
 `won`, `kills`).
 
 Match `stats[]` sums the rounds: `rounds`, `kills`, `deaths`, `assists`, `dbnos`, `revives`,
-`headshots`, `headshotPercentage`, `damageTaken`, `shotsFired`, `gunHits`, `gunDamage`.
+`headshots`, `headshotPercentage`, `damageTaken`, `shotsFired`, `gunHits`, `bulletsHit`, `gunDamage`.
 
 #### Utility *(experimental)* and movement
 
@@ -284,6 +284,13 @@ chambered round) is not a shot. Round stats count these as `shotsFired`; `gunHit
 `gunDamage` are the player's gunfire hits on enemies in `healthEvents` and the HP they took. A burst
 that lands within one update is one hit, so `gunHits / shotsFired` is a floor on accuracy, not
 bullets hit per shot.
+
+Each gunfire `healthEvents[]` entry with a shooter carries `bullets`, an estimate of the bullets in
+that drop: the drop over 0.9 × the weapon's body damage, rounded (limb hits take about 0.75 of it).
+The weapon is the one the shooter fired last, up to half a second before. A down or kill only shows
+the HP that was left, so its estimate is a floor; a headshot kill is 1; pellet shotguns and guns
+without a known damage count 1 per hit. `bulletsHit` sums these, so `bulletsHit / shotsFired`
+estimates accuracy. In the archive's Y11S4 matches most drops are one bullet.
 
 `gadgets[]` (Y11S3+): non-player objects that moved with a position: `objectId`, `kind`, `owner`,
 `team`, `start`, `end` and a `path` of about two samples a second. `kind` is a guess: `drone` (long
@@ -561,7 +568,7 @@ reconciliation, clutches and the aim analysis to redraskal's original):
 - **Aim and stance (Y11S3+)**: `aim[]` and `stance[]` on each player's movement, from their camera.
 - **Held items, reloads and utility (Y11S3+)**: `heldItems[]`, `reloads[]` and `gadgets[]`.
 - **Shots fired (Y11S3+)**: `shots[]` from each weapon's magazine count, and `shotsFired`,
-  `gunHits` and `gunDamage` in round and match stats.
+  `gunHits`, `bulletsHit` (estimated) and `gunDamage` in round and match stats.
 - **Hits, downs and revives with a likely shooter (Y11S3+)**: `healthEvents[]`, including downs and
   revives the kill feed misses, and team damage (`byTeammate`), which the feed mostly doesn't show.
 - **Exact event times and health timeline (Y11S3+)**: kill feed events carry `t`, the round clock to

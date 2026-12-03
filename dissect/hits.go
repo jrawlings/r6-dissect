@@ -52,6 +52,9 @@ type HealthEvent struct {
 	// downs only: whether the kill feed has a down or kill of this player within 2 seconds.
 	// Downs that are revived are often missing from the feed.
 	InFeed bool `json:"inFeed,omitempty"`
+	// Bullets (Y11S3+, gunfire with a known shooter) estimates how many bullets landed in this
+	// health drop, from the shooter's weapon damage (see bullets.go)
+	Bullets int `json:"bullets,omitempty"`
 }
 
 const (
