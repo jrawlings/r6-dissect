@@ -6,10 +6,10 @@ Features to add to this fork. Ticked when shipped.
 
 - [ ] **Loadouts: weapons with attachments, and gadgets.** Each player's primary and secondary with
   sight/scope, barrel, grip and underbarrel, and their gadget, by name.
-  - Now: `players[].loadout` holds four numeric item IDs (primary, secondary, gadget, ability), and
-    kills record a `weaponID` and its slot. No names, no attachments.
-  - Needs: a table from item IDs to names, built from loadouts you know you ran (and operators with
-    only one choice), and finding where attachments are written.
+  - Done: item names (`primaryName` … `abilityName`, kill `weaponName`) for about 200 IDs: every
+    ability, all 14 secondary gadgets and nearly every gun, matched against Ubisoft's operator
+    loadouts and, where one operator had two candidates, the damage per hit in `healthEvents`.
+  - Left: attachments, and names for items not yet seen (Zero's secondary `263048049828`).
   - Known so far (from your Grim loadout, Oregon 30 Nov 16:14, Round 1):
 
     | ID | Item |

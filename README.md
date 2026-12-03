@@ -30,10 +30,10 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Area | What you get |
 | --- | --- |
 | Match info | Game version, map, game mode, match type (Ranked, Quick Match, …), match ID, bomb site, teams, scores, round winner and how the round was won |
-| Players | Username, Ubisoft profile ID, team, operator (after attacker swaps), spawn, **loadout** (primary, secondary, gadget, ability) |
+| Players | Username, Ubisoft profile ID, team, operator (after attacker swaps), spawn, **loadout** (primary, secondary, gadget, ability) with item **names** |
 | Kill feed | Kills, deaths, downs (DBNO), revives, headshots, plant/disable start and complete, objective locates, operator swaps, BattlEye bans, disconnects |
 | Timeline | Every event's **round phase** (Prep, Action, PostPlant) and **seconds since the action phase started**, so events order correctly across a plant |
-| Weapons | The **weapon** behind every kill (asset ID) and which **loadout slot** it was in |
+| Weapons | The **weapon** behind every kill (asset ID and name) and which **loadout slot** it was in |
 | Aim and stance | Where each player looks (yaw and pitch, about 5 times a second) and an estimate of their stance (Y11S3+) |
 | Items | Which item each player holds (primary, secondary, gadget, ability, drone) and every reload, on the round clock (Y11S3+) |
 | Utility | Drones, thrown utility and placed devices with their path, a guessed owner and kind (Y11S3+) |
@@ -149,7 +149,8 @@ real Y11S3 ranked round:
       "teamIndex": 0,
       "operator": { "name": "Brava", "id": 288200866821 },
       "spawn": "Park",
-      "loadout": { "primary": 38581443640, "secondary": 139558931725, "gadget": 133651070240, "ability": 288200866756 }
+      "loadout": { "primary": 38581443640, "secondary": 139558931725, "gadget": 133651070240, "ability": 288200866756,
+                   "primaryName": "PARA-308", "secondaryName": "Super Shorty", "gadgetName": "Claymore", "abilityName": "Kludge Drone" }
     }
   ],
   "matchFeedback": [
@@ -157,7 +158,7 @@ real Y11S3 ranked round:
       "time": "2:39", "timeInSeconds": 159, "phase": "Action", "elapsedSeconds": 20 },
     { "type": { "name": "Kill", "id": 0 }, "username": "ShelyBelly", "target": "mrkanttwist", "headshot": false,
       "time": "2:34", "timeInSeconds": 154, "phase": "Action", "elapsedSeconds": 25,
-      "dbnoBy": "ShelyBelly", "weaponID": 53995319912, "weaponSlot": "primary" }
+      "dbnoBy": "ShelyBelly", "weaponID": 53995319912, "weaponName": "T-5 SMG", "weaponSlot": "primary" }
   ],
   "stats": [
     { "username": "jrawlings", "score": 290, "kills": 2, "dbnos": 0, "revives": 0, "died": true,
@@ -196,7 +197,7 @@ real Y11S3 ranked round:
 | `teamIndex` | Index into `teams` |
 | `operator` | `{name, id}`; reflects attacker operator swaps during prep |
 | `spawn` | Attacker spawn point, or the defended site for defenders |
-| `loadout` | Y8S1+. `primary`, `secondary`, `gadget`, `ability` as game asset IDs at the end of prep. IDs are not translated to names |
+| `loadout` | Y8S1+. `primary`, `secondary`, `gadget`, `ability` as game asset IDs at the end of prep, and `primaryName`, `secondaryName`, `gadgetName`, `abilityName` where the ID is known (about 200 items: every operator ability, all 14 secondary gadgets, nearly every gun). Since his rework Blackbeard's `primary` is the H.U.L.L. shield and his `secondary` is his rifle |
 | `heroName`, `alliance`, `roleName`, `roleImage`, `rolePortrait` | Raw header values |
 
 #### Kill feed (`matchFeedback`)
@@ -214,7 +215,7 @@ Event types: `Kill`, `Death`, `DBNO`, `Revive`, `DefuserPlantStart`, `DefuserPla
 | `elapsedSeconds` | Seconds since the action phase started; negative in prep; keeps counting after a plant. Use this to order or compare events |
 | `t` | `elapsedSeconds` to the hundredth of a second, from the packet's tick (Y11S3+). Use it for trade windows and refrags |
 | `headshot` | Kills only |
-| `weaponID`, `weaponSlot` | Kills (and downs): the finishing item's asset ID, and the slot (`primary`, `secondary`, `gadget`, `ability`) it held in the killer's loadout. No slot means the item wasn't in that loadout, e.g. a deployed gadget |
+| `weaponID`, `weaponName`, `weaponSlot` | Kills (and downs): the finishing item's asset ID and name, and the slot (`primary`, `secondary`, `gadget`, `ability`) it held in the killer's loadout. No slot means the item wasn't in that loadout, e.g. a deployed gadget |
 | `dbnoBy`, `finishedBy`, `bleedOut` | Who downed the target, who finished them, and whether they bled out |
 | `operator` | For `OperatorSwap` |
 | `message` | For `Other` |
@@ -601,8 +602,12 @@ killer faces the victim with a median error of 6°.
 
 ## Known limitations
 
-- **Weapon and gadget names**: loadouts and kill weapons are asset IDs. The same ID can appear for
-  operators who can't share that weapon, so IDs aren't reliably mapped to gun names.
+- **Weapon and gadget names**: names come from a table built from 85 Y11S3/Y11S4 matches, so items
+  nobody ran in those matches (and anything added later) have no name yet. Unnamed: Zero's
+  secondary `263048049828` (no other operator uses that ID, so it can't be matched), and the rare
+  `387336878940`. A few rounds credit an attacker's loadout to the wrong operator (around operator
+  swaps), which is why an ID can turn up on an operator who can't equip it; the table was built
+  from the operators that carry each ID most.
 - **Movement**: timestamps, player attribution and facing are Y11S3+ only; older replays keep the
   original untimed, order-based movement. On Y11S3 about 2% of players can't be matched to their
   character (most often in arcade modes); their samples are listed without a `username`. There is no

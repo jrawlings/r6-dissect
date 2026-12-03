@@ -10,13 +10,21 @@ import (
 //
 // Items are identified by the game's asset IDs, which are stable across
 // seasons (e.g. the P12 is 1366019496 in both Y8S1 and Y11S2). The same
-// weapon has the same ID on every operator who can equip it. Names are
-// not resolved, as there is no reliable lookup table.
+// weapon has the same ID on every operator who can equip it (one exception
+// seen: Zero's secondary has an ID no other operator uses). Names come from
+// a table built from Y11S3/Y11S4 replays (see ItemName); unknown IDs keep an
+// empty name. Since Blackbeard's rework his primary slot holds the H.U.L.L.
+// shield and his secondary slot holds his rifle.
 type Loadout struct {
 	Primary   uint64 `json:"primary,omitempty"`   // primary weapon (or shield)
 	Secondary uint64 `json:"secondary,omitempty"` // secondary weapon
 	Gadget    uint64 `json:"gadget,omitempty"`    // selectable secondary gadget
 	Ability   uint64 `json:"ability,omitempty"`   // operator's unique gadget/ability (extra gadget for Sentry/Striker)
+	// Names of the four items, "" where the ID isn't in the name table (see ItemName)
+	PrimaryName   string `json:"primaryName,omitempty"`
+	SecondaryName string `json:"secondaryName,omitempty"`
+	GadgetName    string `json:"gadgetName,omitempty"`
+	AbilityName   string `json:"abilityName,omitempty"`
 }
 
 // Inventory layout (verified on Y8S1, Y8S2, Y9S1 and Y11S2):
@@ -290,6 +298,8 @@ func (r *Reader) applyLoadouts() {
 			Gadget:    asset(4),
 		}
 		if l != (Loadout{}) {
+			l.PrimaryName, l.SecondaryName = ItemName(l.Primary), ItemName(l.Secondary)
+			l.GadgetName, l.AbilityName = ItemName(l.Gadget), ItemName(l.Ability)
 			r.Header.Players[i].Loadout = &l
 		}
 	}
@@ -334,6 +344,7 @@ func (r *Reader) classifyKillWeapons() {
 		if u.Type != Kill {
 			continue
 		}
+		u.WeaponName = ItemName(u.WeaponID)
 		killer := u.feedKiller
 		if killer == "" {
 			killer = u.Username

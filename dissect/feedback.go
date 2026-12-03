@@ -51,6 +51,8 @@ type MatchUpdate struct {
 	// Kill: the asset ID of the item that dealt the finishing blow, read from the kill packet. It
 	// uses the same IDs as Loadout, and may be another player's item (e.g. a deployed gadget).
 	WeaponID uint64 `json:"weaponID,omitempty"`
+	// Kill: the name of WeaponID, "" when it isn't in the name table (see ItemName)
+	WeaponName string `json:"weaponName,omitempty"`
 	// Kill: the slot that holds WeaponID in the loadout of the player the kill packet names, ""
 	// for an item outside that loadout
 	WeaponSlot             WeaponSlot `json:"weaponSlot,omitempty"`
