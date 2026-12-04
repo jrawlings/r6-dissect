@@ -43,8 +43,13 @@ Features to add to this fork. Ticked when shipped.
   - Ruled out: the player's components (gameplay counters), the per-player 64-bit value
     `eed445c8` (yours never changes), item records (none new for your gun), and every
     property-record value near your spawns.
-  - Next: a byte-level comparison of everything sent in the seconds after each confirm, against
-    the same seconds for a player who didn't change anything.
+  - Also ruled out: anything sent on your player, inventory or guns in the seconds after each
+    confirm (only the confirm itself), the gun's per-life link object (created once per spawn,
+    never updated or given children), and readable names (none in the decoded data). The parser
+    decodes every compressed section of the file.
+  - Left: a value that doesn't name your objects (keyed by player number, a packed field), found
+    by a byte-level comparison of the seconds after each confirm against quiet stretches; or the
+    viewer gets the setup from outside the replay stream and only takes the timing from it.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
