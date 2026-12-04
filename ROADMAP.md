@@ -5,8 +5,9 @@ Features to add to this fork. Ticked when shipped.
 ## New features
 
 - [x] **Loadouts: weapons and gadgets** by name (`primaryName` etc., `weaponName` on kills).
-  Attachments are **not in the replay** (see below), so they can't be parsed.
-- **Attachments (sight, barrel, grip, underbarrel): not recorded in the replay.** Notes:
+  Attachments are not decoded yet (see below).
+- [ ] **Attachments (sight, barrel, grip, underbarrel): in the replay (the in-game replay viewer
+  shows a laser appear mid-match), but not found yet.** Notes:
   - Done: item names (`primaryName` … `abilityName`, kill `weaponName`) for about 200 IDs: every
     ability, all 14 secondary gadgets and nearly every gun, matched against Ubisoft's operator
     loadouts and, where one operator had two candidates, the damage per hit in `healthEvents`.
@@ -34,7 +35,16 @@ Features to add to this fork. Ticked when shipped.
     flash hider, no laser; added a laser about halfway; swapped the flash hider for the compensator
     near the end. The gun has one item record for the whole match, and its state is identical at all
     13 spawns apart from a flag that turns on at the first spawn. Nothing changes at either attachment
-    change. Attachments are not in the replay.
+    change. So they are not on the gun's own records. But the in-game replay viewer shows the
+    laser appear, so they are recorded somewhere else.
+  - Found: player property `80741577` goes 1 then 2 exactly when you changed attachments (239–240 s
+    and 424–425 s), and for other players when they changed loadout: the loadout screen being
+    opened and confirmed. It marks *when*, not *what*.
+  - Ruled out: the player's components (gameplay counters), the per-player 64-bit value
+    `eed445c8` (yours never changes), item records (none new for your gun), and every
+    property-record value near your spawns.
+  - Next: a byte-level comparison of everything sent in the seconds after each confirm, against
+    the same seconds for a player who didn't change anything.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
