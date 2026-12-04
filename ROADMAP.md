@@ -6,7 +6,7 @@ Features to add to this fork. Ticked when shipped.
 
 - [x] **Loadouts: weapons and gadgets** by name (`primaryName` etc., `weaponName` on kills).
   Attachments are **not in the replay** (see below), so they can't be parsed.
-- [ ] ~~Attachments~~ — not recorded. **Loadouts: weapons with attachments, and gadgets.** Each player's primary and secondary with
+- **Attachments (sight, barrel, grip, underbarrel): not recorded in the replay.** Notes: Each player's primary and secondary with
   sight/scope, barrel, grip and underbarrel, and their gadget, by name.
   - Done: item names (`primaryName` … `abilityName`, kill `weaponName`) for about 200 IDs: every
     ability, all 14 secondary gadgets and nearly every gun, matched against Ubisoft's operator
