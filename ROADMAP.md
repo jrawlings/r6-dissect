@@ -22,7 +22,13 @@ Features to add to this fork. Ticked when shipped.
 
     That round you ran a magnified B sight, vertical grip and flash hider. They are not separate items
     in the replay, and none of the weapon record's dozen properties differ between players (one is just
-    the slot number). Next: the same gun with one attachment changed, to compare.
+    the slot number). Also checked, all without a trace of attachments: every item (asset) record in
+    the round (only loadout items and drones), the weapon's state object across 4,285 weapons in 56
+    matches (ammo counts plus about 15 properties; none differs between players carrying the same gun,
+    34bc4baa is fixed per gun), the weapon's two child-object slots (ammo state only), every mention of
+    the gun's ID, and the header's player entries. Attachments may not be in the replay at all. The
+    test that would settle it: the same gun in two matches with exactly one attachment changed,
+    comparing everything tied to that player and weapon.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
