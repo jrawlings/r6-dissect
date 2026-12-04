@@ -6,12 +6,11 @@ Features to add to this fork. Ticked when shipped.
 
 - [x] **Loadouts: weapons and gadgets** by name (`primaryName` etc., `weaponName` on kills).
   Attachments are **not in the replay** (see below), so they can't be parsed.
-- **Attachments (sight, barrel, grip, underbarrel): not recorded in the replay.** Notes: Each player's primary and secondary with
-  sight/scope, barrel, grip and underbarrel, and their gadget, by name.
+- **Attachments (sight, barrel, grip, underbarrel): not recorded in the replay.** Notes:
   - Done: item names (`primaryName` … `abilityName`, kill `weaponName`) for about 200 IDs: every
     ability, all 14 secondary gadgets and nearly every gun, matched against Ubisoft's operator
     loadouts and, where one operator had two candidates, the damage per hit in `healthEvents`.
-  - Left: attachments, and names for items not yet seen (Zero's secondary `263048049828`).
+  - Left: names for items not yet seen (Zero's secondary `263048049828`).
   - Known so far (from your Grim loadout, Oregon 30 Nov 16:14, Round 1):
 
     | ID | Item |
