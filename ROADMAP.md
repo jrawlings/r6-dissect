@@ -4,7 +4,9 @@ Features to add to this fork. Ticked when shipped.
 
 ## New features
 
-- [ ] **Loadouts: weapons with attachments, and gadgets.** Each player's primary and secondary with
+- [x] **Loadouts: weapons and gadgets** by name (`primaryName` etc., `weaponName` on kills).
+  Attachments are **not in the replay** (see below), so they can't be parsed.
+- [ ] ~~Attachments~~ — not recorded. **Loadouts: weapons with attachments, and gadgets.** Each player's primary and secondary with
   sight/scope, barrel, grip and underbarrel, and their gadget, by name.
   - Done: item names (`primaryName` … `abilityName`, kill `weaponName`) for about 200 IDs: every
     ability, all 14 secondary gadgets and nearly every gun, matched against Ubisoft's operator
@@ -29,6 +31,11 @@ Features to add to this fork. Ticked when shipped.
     the gun's ID, and the header's player entries. Attachments may not be in the replay at all. The
     test that would settle it: the same gun in two matches with exactly one attachment changed,
     comparing everything tied to that player and weapon.
+  - Settled (4 Dec 2026, Team Deathmatch on Coastline, Buck's C8-SFW): started with magnified B,
+    flash hider, no laser; added a laser about halfway; swapped the flash hider for the compensator
+    near the end. The gun has one item record for the whole match, and its state is identical at all
+    13 spawns apart from a flag that turns on at the first spawn. Nothing changes at either attachment
+    change. Attachments are not in the replay.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
