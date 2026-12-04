@@ -47,9 +47,14 @@ Features to add to this fork. Ticked when shipped.
     confirm (only the confirm itself), the gun's per-life link object (created once per spawn,
     never updated or given children), and readable names (none in the decoded data). The parser
     decodes every compressed section of the file.
-  - Left: a value that doesn't name your objects (keyed by player number, a packed field), found
-    by a byte-level comparison of the seconds after each confirm against quiet stretches; or the
-    viewer gets the setup from outside the replay stream and only takes the timing from it.
+  - The file has two streams: a small one (about 2 MB; players, inventories, guns, the handles
+    above) and a large one (about 168 MB; world objects with their own handles, records of the form
+    handle, length, `xx 73 85 fe` tag, payload). None of the small stream's handles appear in the
+    large one. A byte-level comparison of both found no value that changes at both attachment changes.
+  - Candidate: large-stream record type `e01f6a4de3bcfe15` (tag `60 73 85 fe`) appears only at 3 of
+    the 5 spawns after the laser was added (249.37, 329.81, 442.19 s) and at none of the 7 before,
+    with an identical payload each time (including what looks like a 45° rotation). Missing at
+    380.85 and 430.00 s, so it fits the laser only if the laser was off for those lives.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
