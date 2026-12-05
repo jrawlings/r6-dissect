@@ -54,7 +54,11 @@ Features to add to this fork. Ticked when shipped.
   - Candidate: large-stream record type `e01f6a4de3bcfe15` (tag `60 73 85 fe`) appears only at 3 of
     the 5 spawns after the laser was added (249.37, 329.81, 442.19 s) and at none of the 7 before,
     with an identical payload each time (including what looks like a 45° rotation). Missing at
-    380.85 and 430.00 s, so it fits the laser only if the laser was off for those lives.
+    380.85 and 430.00 s. Ruled out: the laser was on for every life after it was added (confirmed),
+    so this is something else, most likely a spawn-point effect.
+  - Status: after searching both streams, the attachment setup has not been found. Either it is
+    encoded in a way none of these searches catch, or the replay viewer takes it from outside the
+    file and only the moment of each change (`80741577`) is in the replay.
 - [ ] **Recoil control, vertical and horizontal.** How far the crosshair climbs and drifts sideways
   during a burst, and how well it is pulled back down.
   - Now: camera direction is exported about 5 times a second (`aim[]`, thinned to 0.2 s) and there
