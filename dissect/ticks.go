@@ -244,8 +244,9 @@ func (r *Reader) pawnForPlayer(id uint64, pawns map[uint32]*objectTrack) (uint32
 				continue
 			}
 			if off == 13 {
-				// 39 [flags with 0x10] slot team ff|01 f32 f32 obj
-				if r.b[end] != 0x39 || r.b[end+1]&0x10 == 0 {
+				// 39 [flags with 0x10 or 0x04] slot team ff|01 f32 f32 obj: either flag
+				// says the two floats are there (0x05 shows up in some rounds since Y11S4)
+				if r.b[end] != 0x39 || r.b[end+1]&0x14 == 0 {
 					continue
 				}
 			} else if b := r.b[q-1]; b != 0x04 && b != 0xFF {

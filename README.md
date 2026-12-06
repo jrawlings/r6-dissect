@@ -596,7 +596,11 @@ every sample in them the tick 0 (start of prep). Real chunks stay under 60 KB an
 empty or a few bytes, so headers over 100 KB, or with tick 0 and over 4 KB, are rejected. Each
 position record names its network object; the
 replay's player lists pair each player's ID with the object ID of their character, which is how
-samples are attributed. Players the lists miss are paired with the characters left over on their
+samples are attributed. The list entry after the player's ID is `39 flags slot team ff`, then
+either the object ID or two floats and the object ID: flag 0x10 or 0x04 means the floats are there
+(0x05 appeared in Y11S4 and, before it was accepted, left whole teams unmatched in about 40% of
+ranked rounds; re-parsing 127 matches named 359 more tracks, and their kills face the victim in
+371 of 377 cases). Players the lists miss are paired with the characters left over on their
 side (defenders' characters exist from the start of the round, attackers' from the action phase):
 directly when one player and one character are left. Otherwise a character can only go to a player
 if it ends when they do (a few seconds after the kill feed's down or kill of them, or within 10

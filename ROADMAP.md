@@ -77,6 +77,11 @@ Features to add to this fork. Ticked when shipped.
 
 ## Open from earlier work
 
+- [x] **Whole teams without movement names.** Player-list entries with flag 0x05 were skipped, so
+  about 40% of Y11S4 ranked rounds had a team's tracks unnamed. Fixed; 7 of 469 ranked rounds still
+  miss one or two players.
+- [ ] **The last unmatched players.** 7 ranked rounds still have a track or two with no name
+  (e.g. Kafe 12/5 14:24 rounds 1-2, Border 12/5 20:51 round 1).
 - [ ] **Aiming down sights.** Waiting on moments you know you were or weren't aimed in, in the
   Consulate 17:03 stretches.
 - [ ] **Camera flips.** Stretches where the camera swings past straight down are dropped instead of
