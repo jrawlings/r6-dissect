@@ -17,13 +17,13 @@ func _() {
 	_ = x[ThreeVsThree-6]
 	_ = x[UnrankedY11-7]
 	_ = x[TeamDeathmatch-13]
-	_ = x[RankedSoloDuo-22]
+	_ = x[RankedSoloDuoOrFlex-22]
 }
 
 const (
 	_MatchType_name_0 = "QuickMatchRankedCustomGameLocalCustomGameOnline"
 	_MatchType_name_1 = "StandardUnranked"
-	_MatchType_name_2 = "RankedSoloDuo"
+	_MatchType_name_2 = "RankedSoloDuoOrFlex"
 	_MatchType_name_3 = "UnrankedY11"
 	_MatchType_name_4 = "TeamDeathmatch"
 	_MatchType_name_5 = "ThreeVsThree"

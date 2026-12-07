@@ -181,7 +181,7 @@ real Y11S3 ranked round:
 | --- | --- |
 | `gameVersion`, `codeVersion` | Season build string and numeric build |
 | `timestamp`, `matchID` | When the round was recorded; the match's ID (shared by all its rounds) |
-| `matchType` | `Ranked`, `RankedSoloDuo` (Y11S4+ Solo/Duo queue), `UnrankedY11` (Y11S3+ Unranked), `TeamDeathmatch` (Y11S3+), `ThreeVsThree` (Y11S4+ 3v3), `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
+| `matchType` | `Ranked`, `RankedSoloDuoOrFlex` (Y11S4+: every ranked match. The replay doesn't say whether it was Solo/Duo or Flex; the header of a Flex match is the same as a Solo/Duo one apart from IDs and times. R6 Tracker knows the queue, and its match IDs are the replay's `matchID`), `UnrankedY11` (Y11S3+ Unranked), `TeamDeathmatch` (Y11S3+), `ThreeVsThree` (Y11S4+ 3v3), `QuickMatch`, … Types this version can't name appear as `MatchType(<id>)` |
 | `gamemode`, `map` | Names, or `GameMode(<id>)` / `Map(<id>)` for ones it can't name yet |
 | `site` | The bomb site played. Absent in modes without sites |
 | `roundNumber`, `overtimeRoundNumber`, `roundsPerMatch`, `roundsPerMatchOvertime` | Round counters (0-based) |

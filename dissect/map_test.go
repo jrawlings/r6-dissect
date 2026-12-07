@@ -54,9 +54,9 @@ func TestY11NewMapIDsAreKnown(t *testing.T) {
 }
 
 // Y11S4 split ranked into Solo/Duo and Flex; Solo/Duo replays carry match type 22.
-func TestRankedSoloDuoMatchType(t *testing.T) {
-	if got := MatchType(22).String(); got != "RankedSoloDuo" {
-		t.Errorf("MatchType(22).String() = %q, want RankedSoloDuo", got)
+func TestRankedSoloDuoOrFlexMatchType(t *testing.T) {
+	if got := MatchType(22).String(); got != "RankedSoloDuoOrFlex" {
+		t.Errorf("MatchType(22).String() = %q, want RankedSoloDuoOrFlex", got)
 	}
 	if Ranked.String() != "Ranked" || Unranked.String() != "Unranked" {
 		t.Error("existing match type names changed")
@@ -64,7 +64,7 @@ func TestRankedSoloDuoMatchType(t *testing.T) {
 }
 
 func TestY11MatchTypes(t *testing.T) {
-	for id, want := range map[MatchType]string{6: "ThreeVsThree", 7: "UnrankedY11", 13: "TeamDeathmatch", 22: "RankedSoloDuo", 9: "Unranked"} {
+	for id, want := range map[MatchType]string{6: "ThreeVsThree", 7: "UnrankedY11", 13: "TeamDeathmatch", 22: "RankedSoloDuoOrFlex", 9: "Unranked"} {
 		if got := id.String(); got != want {
 			t.Errorf("MatchType(%d).String() = %q, want %q", int(id), got, want)
 		}

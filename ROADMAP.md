@@ -77,6 +77,10 @@ Features to add to this fork. Ticked when shipped.
 
 ## Open from earlier work
 
+- [ ] **Solo/Duo or Flex.** Every Y11S4 ranked replay says match type 22, Flex or Solo/Duo (checked on two Flex
+  and three Solo/Duo matches from 12/5: headers identical apart from IDs, times and the map; nothing in the
+  decoded data found yet). Renamed `RankedSoloDuo` to `RankedSoloDuoOrFlex`. Until the queue is found in the
+  replay, take it from R6 Tracker by match ID.
 - [x] **Whole teams without movement names.** Player-list entries with flag 0x05 were skipped, so
   about 40% of Y11S4 ranked rounds had a team's tracks unnamed. Fixed; 7 of 469 ranked rounds still
   miss one or two players.
