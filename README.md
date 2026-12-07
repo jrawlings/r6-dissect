@@ -42,7 +42,7 @@ This is a fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect
 | Utility | Gadget deployments, drone and camera destructions, reinforcements, barricades *(experimental)* |
 | Movement | Every player's position and facing through the round, **timestamped on the round clock** (Y11S3+) |
 | Anti-cheat | Optional aim analysis per player (`--analyze`) *(experimental)* |
-| Robustness | Unreadable packets become `warnings`, unreadable round files become `skippedRounds`; the rest of the match still parses |
+| Robustness | Unreadable packets become `warnings`, a round file that fails twice becomes `skippedRounds` (one retry first: a round can fail once and read fine the next time); the rest of the match still parses |
 | Output | JSON for a round or a whole match, or an Excel workbook for a match |
 
 ## Install

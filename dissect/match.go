@@ -65,6 +65,12 @@ func (m *MatchReader) read(i int) error {
 	}
 	r, err := m.readRound(m.paths[i])
 	if err != nil {
+		// one retry: a round can fail once and read fine the next time (seen on a
+		// machine short of memory), so only a second failure skips it
+		log.Warn().Err(err).Str("file", m.paths[i]).Msg("round could not be read; retrying once")
+		r, err = m.readRound(m.paths[i])
+	}
+	if err != nil {
 		m.errs[i] = &RoundError{Index: i, Path: m.paths[i], Err: err}
 		return m.errs[i]
 	}

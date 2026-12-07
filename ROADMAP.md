@@ -77,6 +77,10 @@ Features to add to this fork. Ticked when shipped.
 
 ## Open from earlier work
 
+- [x] **Rounds dropped without anyone noticing.** A round of 12/2 15:35 failed once during a full
+  re-parse and read fine on its own. A failed round is now retried once before it becomes
+  `skippedRounds`, and the archive's `ingest.py` reports matches with skipped rounds or fewer rounds
+  than replay files.
 - [ ] **Solo/Duo or Flex.** Every Y11S4 ranked replay says match type 22, Flex or Solo/Duo (checked on two Flex
   and three Solo/Duo matches from 12/5: headers identical apart from IDs, times and the map; nothing in the
   decoded data found yet). Renamed `RankedSoloDuo` to `RankedSoloDuoOrFlex`. Until the queue is found in the
