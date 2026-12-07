@@ -81,6 +81,14 @@ Features to add to this fork. Ticked when shipped.
   and three Solo/Duo matches from 12/5: headers identical apart from IDs, times and the map; nothing in the
   decoded data found yet). Renamed `RankedSoloDuo` to `RankedSoloDuoOrFlex`. Until the queue is found in the
   replay, take it from R6 Tracker by match ID.
+  - Ruled out (7 Dec 2026, the only two Flex matches this season, Bank 12/5 14:53 and Border 12/5 15:57, against
+    Solo/Duo Kafe 15:14 from the same session and three others): every header key and each player's header
+    entry; RP stored anywhere (none of the Solo/Duo RP values are in the file); readable text; 8-byte values
+    found in both Flex files and no Solo/Duo file (only floats and per-session handles); and all ~600 property
+    records (`22|1a hash type value`): no property or value is in both Flex matches and absent from all four
+    Solo/Duo ones. Two first-round leads (property `6fd528eb` = 5 only in Solo/Duo; object type `b08000a8`
+    only in Solo/Duo) both turn up in the Flex matches' later rounds.
+  - Status: the queue is most likely a matchmaking setting the replay never records.
 - [x] **Whole teams without movement names.** Player-list entries with flag 0x05 were skipped, so
   about 40% of Y11S4 ranked rounds had a team's tracks unnamed. Fixed; 7 of 469 ranked rounds still
   miss one or two players.
