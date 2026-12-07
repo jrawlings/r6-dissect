@@ -600,14 +600,16 @@ samples are attributed. The list entry after the player's ID is `39 flags slot t
 either the object ID or two floats and the object ID: flag 0x10 or 0x04 means the floats are there
 (0x05 appeared in Y11S4 and, before it was accepted, left whole teams unmatched in about 40% of
 ranked rounds; re-parsing 127 matches named 359 more tracks, and their kills face the victim in
-371 of 377 cases). Players the lists miss are paired with the characters left over on their
+371 of 377 cases). The recording player's own entry is `id 01 01 obj`. Players the lists miss are paired with the characters left over on their
 side (defenders' characters exist from the start of the round, attackers' from the action phase):
 directly when one player and one character are left. Otherwise a character can only go to a player
 if it ends when they do (a few seconds after the kill feed's down or kill of them, or within 10
-seconds of the round's end if they survived: a still player sends no positions), characters with a
+seconds of the round's end if they survived: a still player sends no positions; a body can keep
+sending samples long after the kill without moving, so a character also ends where it comes to rest,
+from 2 seconds before the kill to 6 after), characters with a
 camera are tried first (holograms have none) and the rest if none fits, and the pairing that best
 agrees with the evidence is used: each player's victims in the kill feed (their camera pointed at
-the victim) and the hits they took (health is recorded per player, apart from characters; an enemy
+the victim, or their body faced them where the camera has a gap) and the hits they took (health is recorded per player, apart from characters; an enemy
 with a known character was aimed at them). Players paired the same way in every best pairing are
 kept even when the others tie. When every other team is fully paired and a team has no character
 on its side left, any leftover character is considered. The facing comes from the unit quaternion that follows the position in

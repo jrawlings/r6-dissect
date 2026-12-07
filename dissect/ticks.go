@@ -217,7 +217,7 @@ var positionMarker = []byte{0x60, 0x73, 0x85, 0xFE}
 // pawnRefOffsets are the distances from the end of a player ID to the object ID of the
 // player's character in the replay's player lists:
 //
-//	id 01 04 obj | id 21 04 ff obj | id 39 04 slot team ff obj | id 39 14 slot team ff f32 f32 obj
+//	id 01 04 obj | id 01 01 obj (the recording player) | id 21 04 ff obj | id 39 04 slot team ff obj | id 39 14 slot team ff f32 f32 obj
 var pawnRefOffsets = []int{2, 3, 5, 13}
 
 // pawnForPlayer finds the player's character object from the player lists.
@@ -249,7 +249,7 @@ func (r *Reader) pawnForPlayer(id uint64, pawns map[uint32]*objectTrack) (uint32
 				if r.b[end] != 0x39 || r.b[end+1]&0x14 == 0 {
 					continue
 				}
-			} else if b := r.b[q-1]; b != 0x04 && b != 0xFF {
+			} else if b := r.b[q-1]; b != 0x04 && b != 0xFF && !(off == 2 && b == 0x01) {
 				continue
 			}
 			// the object ID is a u64; skip position records that only follow the ID by chance
@@ -323,11 +323,29 @@ func (r *Reader) finalizeObjectPositions() {
 			return false
 		}
 		last := int64(o.ticks[n-1])
+		// a body can keep sending a few samples long after the kill without moving: it also
+		// ends when it stops moving for good (within half a metre of where it comes to rest)
+		still := last
+		if m := len(o.positions); m > 0 && m <= n {
+			end := o.positions[m-1]
+			for i := m - 1; i >= 0; i-- {
+				p := o.positions[i]
+				dx, dy, dz := float64(p.X-end.X), float64(p.Y-end.Y), float64(p.Z-end.Z)
+				if dx*dx+dy*dy+dz*dz > 0.25 {
+					break
+				}
+				still = int64(o.ticks[i])
+			}
+		}
 		gone := false
 		for _, u := range r.MatchFeedback {
 			if (u.Type == Kill || u.Type == DBNO) && u.Target == name && u.hasTick {
 				gone = true
 				if d := last - int64(u.tick); d >= 0 && d <= 6*ticksPerSecond {
+					return true
+				}
+				// a player standing still when shot comes to rest just before the kill
+				if d := still - int64(u.tick); d >= -2*ticksPerSecond && d <= 6*ticksPerSecond {
 					return true
 				}
 			}
@@ -396,7 +414,7 @@ func (r *Reader) finalizeObjectPositions() {
 			s, ok1 := nearestAim(a, t, 0.6)
 			kp, ok2 := trackAt(r, o, t)
 			vp, ok3 := trackAt(r, pawns[vobj], t)
-			if !ok1 || !ok2 || !ok3 {
+			if !ok2 || !ok3 {
 				continue
 			}
 			dx, dy, dz := float64(vp.X-kp.X), float64(vp.Y-kp.Y), float64(vp.Z-kp.Z)
@@ -404,9 +422,19 @@ func (r *Reader) finalizeObjectPositions() {
 			if n < 1 {
 				continue
 			}
-			yaw, pitch := float64(s.Yaw)*math.Pi/180, float64(s.Pitch)*math.Pi/180
-			dot := (math.Cos(pitch)*math.Cos(yaw)*dx + math.Cos(pitch)*math.Sin(yaw)*dy + math.Sin(pitch)*dz) / n
-			switch off := math.Acos(math.Max(-1, math.Min(1, dot))) * 180 / math.Pi; {
+			var off float64
+			if ok1 {
+				yaw, pitch := float64(s.Yaw)*math.Pi/180, float64(s.Pitch)*math.Pi/180
+				dot := (math.Cos(pitch)*math.Cos(yaw)*dx + math.Cos(pitch)*math.Sin(yaw)*dy + math.Sin(pitch)*dz) / n
+				off = math.Acos(math.Max(-1, math.Min(1, dot))) * 180 / math.Pi
+			} else if y, ok := bodyYawAt(r, o, t, 0.6); ok {
+				// the camera has a gap here: the body's facing, in the x-y plane, stands in
+				b := math.Atan2(dy, dx) * 180 / math.Pi
+				off = math.Abs(math.Mod(y-b+540, 360) - 180)
+			} else {
+				continue
+			}
+			switch {
 			case off <= 20:
 				score++
 			case off > 60:
@@ -763,6 +791,24 @@ func nearestAim(a []AimSample, t, tol float64) (AimSample, bool) {
 		return AimSample{}, false
 	}
 	return a[best], true
+}
+
+// bodyYawAt is the facing of a character's body nearest the round time t, within tol seconds.
+func bodyYawAt(r *Reader, o *objectTrack, t, tol float64) (float64, bool) {
+	best, bestD, found := 0.0, tol, false
+	for i, p := range o.positions {
+		if i >= len(o.ticks) || p.Yaw == 0 {
+			continue
+		}
+		e, ok := r.elapsedAt(o.ticks[i])
+		if !ok {
+			continue
+		}
+		if d := math.Abs(e - t); d <= bestD {
+			best, bestD, found = float64(p.Yaw), d, true
+		}
+	}
+	return best, found
 }
 
 // trackAt is a character's position nearest the round time t, within a second.

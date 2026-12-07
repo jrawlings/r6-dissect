@@ -92,8 +92,14 @@ Features to add to this fork. Ticked when shipped.
 - [x] **Whole teams without movement names.** Player-list entries with flag 0x05 were skipped, so
   about 40% of Y11S4 ranked rounds had a team's tracks unnamed. Fixed; 7 of 469 ranked rounds still
   miss one or two players.
-- [ ] **The last unmatched players.** 7 ranked rounds still have a track or two with no name
-  (e.g. Kafe 12/5 14:24 rounds 1-2, Border 12/5 20:51 round 1).
+- [x] **The last unmatched players.** Fixed three causes: the recording player's list entry
+  (`id 01 01 obj`), bodies that keep sending samples after the kill, and kills where the killer's
+  camera has a gap (the body's facing stands in). 30 more tracks named across the archive; one swap
+  corrected (Chalet 12/6 11:36 round 3, you and Ryne.83).
+- [ ] **Players with no character.** 4 of 521 ranked rounds have a player in the list with no track:
+  all left or reconnected (Nexivion Oregon 11/29 18:29 round 4, with health samples, so a character
+  may exist but fail the pawn filter; WNERMAN Oregon 11/30 round 1; xannyluver420 Kafe 12/5 14:24
+  rounds 1-2; nutty-swxngs Bank 12/5 14:53 round 2).
 - [ ] **Aiming down sights.** Waiting on moments you know you were or weren't aimed in, in the
   Consulate 17:03 stretches.
 - [ ] **Camera flips.** Stretches where the camera swings past straight down are dropped instead of
