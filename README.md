@@ -600,7 +600,7 @@ samples are attributed. The list entry after the player's ID is `39 flags slot t
 either the object ID or two floats and the object ID: flag 0x10 or 0x04 means the floats are there
 (0x05 appeared in Y11S4 and, before it was accepted, left whole teams unmatched in about 40% of
 ranked rounds; re-parsing 127 matches named 359 more tracks, and their kills face the victim in
-371 of 377 cases). The recording player's own entry is `id 01 01 obj`. Players the lists miss are paired with the characters left over on their
+371 of 377 cases). The recording player's own entry is `id 01 01 obj`. A character needs 100 large position records and 10 positions; a player who never leaves spawn (idle or disconnected) sends almost no positions, so a character with 1,000 large records and any position counts too (it gets `idle: true`). Players the lists miss are paired with the characters left over on their
 side (defenders' characters exist from the start of the round, attackers' from the action phase):
 directly when one player and one character are left. Otherwise a character can only go to a player
 if it ends when they do (a few seconds after the kill feed's down or kill of them, or within 10

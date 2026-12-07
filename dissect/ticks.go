@@ -276,7 +276,9 @@ func (r *Reader) pawnForPlayer(id uint64, pawns map[uint32]*objectTrack) (uint32
 func (r *Reader) finalizeObjectPositions() {
 	pawns := make(map[uint32]*objectTrack)
 	for id, o := range r.objects {
-		if o.largeCount >= minPawnRecords && len(o.positions) >= 10 {
+		// a player who never leaves spawn (idle or disconnected) sends only a few positions
+		// but keeps streaming large records
+		if o.largeCount >= minPawnRecords && (len(o.positions) >= 10 || (len(o.positions) > 0 && o.largeCount >= 10*minPawnRecords)) {
 			pawns[id] = o
 		}
 	}

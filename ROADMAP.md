@@ -96,10 +96,12 @@ Features to add to this fork. Ticked when shipped.
   (`id 01 01 obj`), bodies that keep sending samples after the kill, and kills where the killer's
   camera has a gap (the body's facing stands in). 30 more tracks named across the archive; one swap
   corrected (Chalet 12/6 11:36 round 3, you and Ryne.83).
-- [ ] **Players with no character.** 4 of 521 ranked rounds have a player in the list with no track:
-  all left or reconnected (Nexivion Oregon 11/29 18:29 round 4, with health samples, so a character
-  may exist but fail the pawn filter; WNERMAN Oregon 11/30 round 1; xannyluver420 Kafe 12/5 14:24
-  rounds 1-2; nutty-swxngs Bank 12/5 14:53 round 2).
+- [x] **Players with no character.** Players who stayed at spawn (idle or disconnected) send only
+  a few positions and were dropped by the character filter. Now kept when they stream 1,000+ large
+  records: Nexivion (Oregon 11/29 18:29 round 4), WNERMAN (Oregon 11/30 round 1), xannyluver420 (Kafe
+  12/5 14:24 round 1) and three 3v3 players are matched and flagged idle. Left: 2 of 521 ranked
+  rounds, both with no character to match (xannyluver420 Kafe 12/5 14:24 round 2, disconnected in
+  prep; nutty-swxngs Bank 12/5 14:53 round 2, gone 1 s after spawning).
 - [ ] **Aiming down sights.** Waiting on moments you know you were or weren't aimed in, in the
   Consulate 17:03 stretches.
 - [ ] **Camera flips.** Stretches where the camera swings past straight down are dropped instead of
